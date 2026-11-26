@@ -4,6 +4,12 @@
 
 ![IRIS logo](assets/iris-logo-banner.png)
 
+## Current project status
+
+The Dell PC runs the camera, computer vision, AI, and inverse kinematics. The Raspberry Pi 4 runs the PCA9685 servo controller. The controller, bridge, calibration interface, documentation, and mocked safety tests are included here.
+
+**Safety status:** hardware output is disabled by default, and all seven servo channels remain uncalibrated and unverified. GitHub Actions checks Python syntax and mocked controller behavior; it does not test the physical arm. Do not enable live or autonomous movement until every joint has been mechanically calibrated and checked on the real hardware.
+
 **MB IRIS (IRIS)** stands for **Intelligent Robotic Interactive System**: an open-source, AI-powered 6-DOF robotic arm built to see objects on a table, understand natural language commands, plan manipulation steps, and move a physical arm through computer vision, calibration, inverse kinematics, and Raspberry Pi/PCA9685 servo control.
 
 [View the original IRIS demo video/GIF in the source archive](https://github.com/Tech-Stuido/IRIS-vision-robot-arm/blob/feature/raspberry-pi-pca9685/assets/iris-vision-demo-award.gif)
@@ -341,3 +347,7 @@ No license has been selected yet. Add a `LICENSE` file before an official public
 Created by **Mirăuță Alexandru** and **Cardaș Codrin**.
 
 The mechanical arm is based on MakerWorld design #1134925 by **Emre Kalem**, modified for the IRIS project.
+
+## Migration note
+
+This independent MB IRIS repository contains the project source and small assets from the development branch. The 9.2 MB demo GIF and 20.6 MB project-presentation PDF remain linked in the original archive because the available GitHub transfer interface returned empty data for those large files.
