@@ -1,18 +1,18 @@
-# IRIS Vision Robot Arm
+# MB IRIS — Intelligent Robotic Interactive System
 
 [Versiunea în română](README.ro.md)
 
 ![IRIS logo](assets/iris-logo-banner.png)
 
-**IRIS** stands for **Intelligent Robotic Interactive System**: an open-source, AI-powered 6-DOF robotic arm built to see objects on a table, understand natural language commands, plan manipulation steps, and move a physical arm through computer vision, calibration, inverse kinematics, and Raspberry Pi/PCA9685 servo control.
+**MB IRIS (IRIS)** stands for **Intelligent Robotic Interactive System**: an open-source, AI-powered 6-DOF robotic arm built to see objects on a table, understand natural language commands, plan manipulation steps, and move a physical arm through computer vision, calibration, inverse kinematics, and Raspberry Pi/PCA9685 servo control.
 
-![IRIS vision robot arm demo](assets/iris-vision-demo-award.gif)
+[View the original IRIS demo video/GIF in the source archive](https://github.com/Tech-Stuido/IRIS-vision-robot-arm/blob/feature/raspberry-pi-pca9685/assets/iris-vision-demo-award.gif)
 
 **Award:** IRIS won **First Prize** at the 2026 student competition **"Theoretical Electrotechnics and Applications in Electrical Systems"**, organized by the Faculty of Electrical Engineering, Power Engineering and Applied Informatics, Department of Electrotechnics. The awarded paper was **"AI Vision Robotic Arm"**, by **Mirăuță Alexandru** and **Cardas Codrin**.
 
 IRIS is not designed as a robot that only replays pre-programmed motions. The goal is to let an AI system receive a new command, inspect the scene in real time, decide what needs to happen, and control the arm through structured functions.
 
-[Project presentation](docs/prezentare-iris.pdf)
+[Project presentation (original archive)](https://github.com/Tech-Stuido/IRIS-vision-robot-arm/blob/feature/raspberry-pi-pca9685/docs/prezentare-iris.pdf)
 
 ## Version 7 Update
 
