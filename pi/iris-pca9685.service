@@ -8,11 +8,11 @@ Type=simple
 User=genos
 Group=genos
 SupplementaryGroups=i2c
-WorkingDirectory=/home/genos/IRIS-vision-robot-arm
+WorkingDirectory=/home/genos/MB-IRIS
 EnvironmentFile=/etc/iris/iris.env
-ExecStart=/home/genos/IRIS-vision-robot-arm/.venv/bin/python /home/genos/IRIS-vision-robot-arm/pi/iris_pca9685_server.py
-Restart=on-failure
-RestartSec=3
+# Installed service is commissioning-only; never energize outputs on boot.
+ExecStart=/usr/bin/env IRIS_ENABLE_HARDWARE=0 IRIS_CALIBRATION_MODE=0 IRIS_ALLOW_COORDINATED_MOTION=0 /home/genos/MB-IRIS/.venv/bin/python /home/genos/MB-IRIS/pi/iris_pca9685_server.py
+Restart=no
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
