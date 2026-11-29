@@ -18,6 +18,7 @@ import json
 import math
 import os
 import socketserver
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +44,7 @@ if not isinstance(CHANNELS, dict):
 
 pca: PCA9685 | None = None
 STOP_LATCHED = False
+COMMAND_LOCK = threading.RLock()
 if HARDWARE_ENABLED:
     i2c = busio.I2C(board.SCL, board.SDA)
     pca = PCA9685(i2c)
@@ -124,8 +126,8 @@ def set_angle(channel: int, angle: float) -> dict[str, Any]:
         raise PermissionError("STOP is latched. Restart the Pi controller deliberately before issuing more commands.")
     if not 0 <= channel <= 15:
         raise ValueError("PCA9685 channel must be between 0 and 15.")
-    if not math.isfinite(angle):
-        raise ValueError("Angle must be a finite number.")
+    if not math.isfinite(angle) or not 0 <= angle <= 90:
+        raise ValueError("Angle must be finite and within 0–90 degrees.")
     # The Dell bridge can exercise its complete command path in dry-run mode
     # before any servo calibration exists. This branch cannot move hardware.
     if not HARDWARE_ENABLED:
@@ -133,7 +135,7 @@ def set_angle(channel: int, angle: float) -> dict[str, Any]:
     item = get_channel_config(channel)
     angle_min = float(item["angle_min"])
     angle_max = float(item["angle_max"])
-    if angle_min >= angle_max:
+    if not 0 <= angle_min < angle_max <= 90:
         raise ValueError(f"Channel {channel} angle limits are invalid.")
     if not angle_min <= angle <= angle_max:
         raise ValueError(
@@ -164,8 +166,8 @@ def set_angles(angles: dict[str, Any]) -> dict[str, Any]:
         angle = float(raw_angle)
         if not 0 <= channel <= 6:
             raise ValueError("Coordinated arm targets are limited to channels 0-6.")
-        if not math.isfinite(angle):
-            raise ValueError(f"Channel {channel} angle must be finite.")
+        if not math.isfinite(angle) or not 0 <= angle <= 90:
+            raise ValueError(f"Channel {channel} angle must be finite and within 0–90 degrees.")
         normalized[channel] = angle
     if not HARDWARE_ENABLED:
         return response("dry_run", channels=normalized, hardware_moved=False)
@@ -213,7 +215,7 @@ def all_arm_channels_calibrated() -> bool:
             return False
         if not isinstance(angle_min, (int, float)) or not isinstance(angle_max, (int, float)):
             return False
-        if angle_min >= angle_max:
+        if not 0 <= angle_min < angle_max <= 90:
             return False
         if item.get("pulse_direction", "increasing") not in ("increasing", "decreasing"):
             return False
@@ -228,8 +230,10 @@ def calibration_jog(channel: int, pulse_us: float) -> dict[str, Any]:
         raise PermissionError(
             "Calibration jog requires IRIS_ENABLE_HARDWARE=1 and IRIS_CALIBRATION_MODE=1."
         )
-    if not 0 <= channel <= 6:
-        raise ValueError("Calibration jog is limited to arm channels 0-6.")
+    if channel != 2:
+        raise ValueError("Only CH2 wrist pitch is authorized for this calibration stage.")
+    if not 1475 <= pulse_us <= 1525 or (pulse_us - 1475) % 5 != 0:
+        raise ValueError("CH2 requires 1475–1525 us in 5 us steps.")
     if not math.isfinite(pulse_us):
         raise ValueError("Pulse width must be a finite number.")
     item = CHANNELS.get(str(channel))
@@ -257,6 +261,11 @@ def calibration_jog(channel: int, pulse_us: float) -> dict[str, Any]:
 
 
 def handle_command(command: dict[str, Any]) -> dict[str, Any]:
+    with COMMAND_LOCK:
+        return _handle_command(command)
+
+
+def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
     global STOP_LATCHED
     action = str(command.get("command", "")).upper()
 
@@ -303,10 +312,8 @@ def handle_command(command: dict[str, Any]) -> dict[str, Any]:
     if action == "SET_ANGLES":
         return set_angles(command.get("angles", {}))
     if action == "SET_PULSE":
-        if HARDWARE_ENABLED and not CALIBRATION_MODE:
-            raise PermissionError(
-                "Direct pulse commands require IRIS_CALIBRATION_MODE=1."
-            )
+        if HARDWARE_ENABLED:
+            raise PermissionError("Direct hardware pulses are disabled; use the restricted calibration jog.")
         channel = int(command["channel"])
         pulse_us = float(command["pulse_us"])
         return set_pulse(channel, pulse_us)
@@ -328,8 +335,11 @@ class IRISRequestHandler(socketserver.StreamRequestHandler):
             self.wfile.write((json.dumps(response("rejected", error="Local Pi connections only; use Bluetooth RFCOMM remotely")) + "\n").encode())
             return
 
-        for raw_line in self.rfile:
-            if len(raw_line) > MAX_LINE_BYTES:
+        while True:
+            raw_line = self.rfile.readline(MAX_LINE_BYTES + 1)
+            if not raw_line:
+                return
+            if len(raw_line) > MAX_LINE_BYTES or not raw_line.endswith(b"\n"):
                 self.wfile.write((json.dumps(response("rejected", error="Request too large")) + "\n").encode())
                 return
             try:
