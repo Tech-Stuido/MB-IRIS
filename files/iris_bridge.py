@@ -22,9 +22,12 @@ from iris_bluetooth_client import BluetoothServoClient
 from iris_gemini_commissioning import controller_request, target_for
 from iris_vision_commissioning import observe
 from iris_visual_feedback import measure_motion
+from iris_gripper_vision import inspect_claw
 import secrets
 COMMISSION_LOCK = threading.Lock()
 COMMISSION_PENDING = {}
+CLAW_PENDING = {}
+CLAW_STOPPED = threading.Event()
 COMMISSION_TOKEN = secrets.token_urlsafe(32)
 
 # ─── CONFIG ───
@@ -3377,7 +3380,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
         body = self.rfile.read(length).decode()
 
-        if parsed.path in ("/commission/plan", "/commission/move", "/commission/stop", "/commission/feedback"):
+        if parsed.path in ("/commission/plan", "/commission/move", "/commission/stop", "/commission/feedback", "/commission/claw-plan", "/commission/claw-move"):
             if (self.client_address[0] != "127.0.0.1" or self.headers.get("Host") != f"127.0.0.1:{HTTP_PORT}"
                 or self.headers.get("Origin") != f"http://127.0.0.1:{HTTP_PORT}"
                 or self.headers.get("X-IRIS-Session") != COMMISSION_TOKEN):
@@ -3385,9 +3388,68 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 return
             try:
                 if parsed.path == "/commission/stop":
+                    CLAW_STOPPED.set()
                     self.respond_json(controller_request({"command":"STOP"}))
                     return
                 data = json.loads(body)
+                if parsed.path == "/commission/claw-plan":
+                    if data.get("camera_consent") is not True:
+                        raise ValueError("Camera upload consent required.")
+                    frames = [base64.b64decode(data[k], validate=True) for k in ("before","after")]
+                    if any(not 100 <= len(f) <= 250000 or not f.startswith(b"\xff\xd8") for f in frames):
+                        raise ValueError("Invalid claw camera frames.")
+                    with COMMISSION_LOCK:
+                        CLAW_PENDING.clear()
+                        result = inspect_claw(*frames)
+                        # Preview works even without a calibrated controller.
+                        if data.get("authorized") is not True or CLAW_STOPPED.is_set() or result["action"] == "hold":
+                            self.respond_json({**result,"preview_only":True})
+                            return
+                        status = controller_request({"command":"PING"})
+                        if status.get("gripper_only_ready") is not True or status.get("stop_latched") is not False:
+                            self.respond_json({**result,"preview_only":True,"reason":"Verified gripper-only controller is not enabled."})
+                            return
+                        target = 90 if result["action"] == "open" else 0
+                        if status.get("gripper_last_target") == target:
+                            self.respond_json({**result,"reason":"Target already commanded."})
+                            return
+                        # Closing is possible only after this session has commanded open.
+                        if target == 0 and status.get("gripper_last_target") != 90:
+                            self.respond_json({**result,"reason":"No acknowledged opening; holding."})
+                            return
+                        nonce = secrets.token_urlsafe(24)
+                        CLAW_PENDING[nonce] = (time.monotonic()+3,status,target,frames[1])
+                        self.respond_json({**result,"target":target,"approval":nonce})
+                    return
+                if parsed.path == "/commission/claw-move":
+                    with COMMISSION_LOCK:
+                        entry = CLAW_PENDING.pop(data.get("approval"),None)
+                        if not entry or CLAW_STOPPED.is_set():
+                            raise ValueError("Claw task stopped or expired.")
+                        expiry,status,target,prior = entry
+                        if time.monotonic()>expiry or controller_request({"command":"PING"})!=status:
+                            raise ValueError("Claw state changed or plan expired.")
+                        frame=base64.b64decode(data["jpeg"],validate=True)
+                        if not 100 <= len(frame) <= 250000:
+                            raise ValueError("Invalid current camera frame.")
+                        a,b=[cv2.imdecode(np.frombuffer(f,dtype=np.uint8),cv2.IMREAD_GRAYSCALE) for f in (prior,frame)]
+                        if a is None or b is None or a.shape!=b.shape:
+                            raise ValueError("Current scene cannot be checked.")
+                        # Reject changed scenes; this is not a safety-rated presence sensor.
+                        diff=cv2.absdiff(a,b)
+                        if float(np.mean(diff>20))>0.005:
+                            self.respond_json({"status":"held","reason":"Scene changed during AI decision."})
+                            return
+                        if CLAW_STOPPED.is_set() or time.monotonic()>expiry:
+                            raise ValueError("Claw stopped or expired.")
+                        try:
+                            ack=controller_request({"command":"GRIPPER_ENDPOINT","angle":target})
+                        except Exception:
+                            CLAW_STOPPED.set()
+                            self.respond_json({"error":"Claw execution unknown; use physical power cutoff and inspect. No retry."},503)
+                            return
+                        self.respond_json(ack)
+                    return
                 if parsed.path == "/commission/feedback":
                     frames = [base64.b64decode(data[k], validate=True) for k in ("before", "after")]
                     if any(not 100 <= len(f) <= 350000 or not f.startswith(b"\xff\xd8") for f in frames):
