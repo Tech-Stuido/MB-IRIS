@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 IRIS Bridge v7.0 — Dell vision/IK + Raspberry Pi PCA9685 transport
-Browser → HTTP → ikpy IK → authenticated TCP → Pi/PCA9685
+Browser → HTTP → ikpy IK → Bluetooth RFCOMM → Pi/PCA9685
 Vision: ChArUco homography + Gemini Robotics ER 1.6 for object detection
 """
 
@@ -18,7 +18,7 @@ import subprocess
 import sys
 import cv2
 import base64
-from iris_pi_client import PiServoClient
+from iris_bluetooth_client import BluetoothServoClient
 
 # ─── CONFIG ───
 SERIAL_PORT = "/dev/tty.usbserial-0001"
@@ -30,10 +30,8 @@ CAMERA_ID = 0
 
 # Dell-to-Raspberry-Pi actuator transport. Pi is the default; legacy serial
 # is available only when explicitly selected with IRIS_TRANSPORT=legacy_serial.
-IRIS_TRANSPORT = os.environ.get("IRIS_TRANSPORT", "pi").strip().lower()
-PI_HOST = os.environ.get("IRIS_PI_HOST", "192.168.1.196")
-PI_PORT = int(os.environ.get("IRIS_PI_PORT", "8766"))
-IRIS_TOKEN = os.environ.get("IRIS_TOKEN", "")
+IRIS_TRANSPORT = os.environ.get("IRIS_TRANSPORT", "bluetooth").strip().lower()
+PI_BT_MAC = os.environ.get("IRIS_BT_PI_MAC", "").strip()
 ALLOW_PRESET_MOTIONS = os.environ.get("IRIS_ALLOW_PRESET_MOTIONS", "0") == "1"
 ALLOW_AUTONOMOUS_MOTION = os.environ.get("IRIS_ALLOW_AUTONOMOUS_MOTION", "0") == "1"
 
@@ -2628,12 +2626,12 @@ def connect_serial():
 def connect_pi():
     global pi_client
     try:
-        pi_client = PiServoClient(PI_HOST, PI_PORT, IRIS_TOKEN)
+        pi_client = BluetoothServoClient(PI_BT_MAC)
         status = pi_client.ping()
         if status.get("status") != "ok":
             raise ConnectionError(status.get("error", str(status)))
         print(
-            f"✓ Raspberry Pi controller connected: {PI_HOST}:{PI_PORT} "
+            f"✓ Raspberry Pi Bluetooth controller connected: {PI_BT_MAC} "
             f"(hardware gate={'ON' if status.get('hardware_enabled') else 'OFF / dry-run'})"
         )
         return True
@@ -2645,7 +2643,7 @@ def connect_pi():
         return False
 
 def send_raw(ch, angle):
-    if IRIS_TRANSPORT == "pi":
+    if IRIS_TRANSPORT == "bluetooth":
         if pi_client is None:
             return False
         # Existing V7 code uses legacy gripper values: 0=open, 70=closed.
@@ -2690,7 +2688,7 @@ def send_batch_raw(targets):
     """Send one movement frame to the Pi instead of one TCP request per joint."""
     if not targets:
         return False
-    if IRIS_TRANSPORT == "pi":
+    if IRIS_TRANSPORT == "bluetooth":
         if pi_client is None:
             return False
         converted = {
@@ -3141,7 +3139,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "status": "ok",
                 "transport": IRIS_TRANSPORT,
                 "serial": ser is not None and ser.is_open,
-                "controller_connected": bool(pi_status and pi_status.get("status") == "ok") if IRIS_TRANSPORT == "pi" else bool(ser and ser.is_open),
+                "controller_connected": bool(pi_status and pi_status.get("status") == "ok") if IRIS_TRANSPORT == "bluetooth" else bool(ser and ser.is_open),
                 "controller": pi_status,
                 "ikpy": True,
                 "vision": vision_info.get("loaded", False)
@@ -3365,7 +3363,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             if self.client_address[0] not in local_clients or request_origin not in allowed_origins:
                 self.respond_json({"error": "Calibration controls accept requests only from the Dell-local IRIS page."}, 403)
                 return
-            if IRIS_TRANSPORT != "pi" or pi_client is None:
+            if IRIS_TRANSPORT != "bluetooth" or pi_client is None:
                 self.respond_json({"error": "Raspberry Pi controller is not connected."}, 503)
                 return
             if parsed.path == "/calibration/stop":
@@ -4089,7 +4087,7 @@ if __name__ == "__main__":
     print("╚══════════════════════════════════════════════════╝")
     print()
 
-    if IRIS_TRANSPORT == "pi":
+    if IRIS_TRANSPORT == "bluetooth":
         if not connect_pi():
             print("⚠ Pi controller not connected. No actuator movement is available.\n")
     elif IRIS_TRANSPORT == "legacy_serial":
