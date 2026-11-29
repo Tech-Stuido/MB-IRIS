@@ -19,6 +19,12 @@ import sys
 import cv2
 import base64
 from iris_bluetooth_client import BluetoothServoClient
+from iris_gemini_commissioning import controller_request, target_for
+from iris_vision_commissioning import observe
+import secrets
+COMMISSION_LOCK = threading.Lock()
+COMMISSION_PENDING = {}
+COMMISSION_TOKEN = secrets.token_urlsafe(32)
 
 # ─── CONFIG ───
 SERIAL_PORT = "/dev/tty.usbserial-0001"
@@ -37,7 +43,7 @@ ALLOW_AUTONOMOUS_MOTION = os.environ.get("IRIS_ALLOW_AUTONOMOUS_MOTION", "0") ==
 
 # Gemini config
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
-GEMINI_MODEL = "gemini-robotics-er-1.6-preview"
+GEMINI_MODEL = os.environ.get("IRIS_GEMINI_MODEL", "gemini-robotics-er-2-preview")
 
 # ─── Platform offset: robot is mounted 23mm above table on PAL board ───
 PLATFORM_HEIGHT_MM = 23  # mm — robot base is this much higher than table surface
@@ -3133,6 +3139,16 @@ class BridgeHandler(BaseHTTPRequestHandler):
         global STEP_SIZE, STEP_DELAY
         parsed = urlparse(self.path)
 
+        if parsed.path == "/commission/status":
+            if self.client_address[0] != "127.0.0.1" or self.headers.get("Host") != f"127.0.0.1:{HTTP_PORT}":
+                self.respond_json({"error": "Local only"}, 403)
+                return
+            try:
+                self.respond_json({"controller": controller_request({"command":"PING"}), "token": COMMISSION_TOKEN})
+            except Exception:
+                self.respond_json({"error":"Pi controller unavailable"},503)
+            return
+
         if parsed.path == "/ping":
             pi_status = pi_client.ping() if pi_client is not None else None
             self.respond_json({
@@ -3350,6 +3366,54 @@ class BridgeHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         length = int(self.headers.get("Content-Length", 0))
         body = self.rfile.read(length).decode()
+
+        if parsed.path in ("/commission/plan", "/commission/move", "/commission/stop"):
+            if (self.client_address[0] != "127.0.0.1" or self.headers.get("Host") != f"127.0.0.1:{HTTP_PORT}"
+                or self.headers.get("Origin") != f"http://127.0.0.1:{HTTP_PORT}"
+                or self.headers.get("X-IRIS-Session") != COMMISSION_TOKEN):
+                self.respond_json({"error":"Local session required"},403)
+                return
+            try:
+                if parsed.path == "/commission/stop":
+                    self.respond_json(controller_request({"command":"STOP"}))
+                    return
+                data = json.loads(body)
+                with COMMISSION_LOCK:
+                    if parsed.path == "/commission/plan":
+                        COMMISSION_PENDING.clear()
+                        task = data["message"]
+                        if not isinstance(task,str) or not 1 <= len(task) <= 300:
+                            raise ValueError("Enter a short instruction.")
+                        if data.get("camera_consent") is not True:
+                            raise ValueError("Camera upload consent required.")
+                        status = controller_request({"command":"PING"})
+                        frame = base64.b64decode(data["jpeg"], validate=True)
+                        if not 100 <= len(frame) <= 500000 or not frame.startswith(b"\xff\xd8"):
+                            raise ValueError("Invalid camera JPEG.")
+                        result = observe(frame, task, status)
+                        if result["action"] == "hold":
+                            self.respond_json(result)
+                            return
+                        command = target_for({k:result[k] for k in ("joint","action")},status)
+                        nonce = secrets.token_urlsafe(24)
+                        COMMISSION_PENDING[nonce] = (time.monotonic()+20,status,command)
+                        self.respond_json({**result,"command":command,"approval":nonce})
+                    else:
+                        entry = COMMISSION_PENDING.pop(data.get("approval"),None)
+                        if not entry or data.get("confirm") is not True:
+                            raise ValueError("No confirmed pending movement.")
+                        expiry,status,command = entry
+                        if time.monotonic()>expiry or controller_request({"command":"PING"})!=status:
+                            raise ValueError("Plan expired or controller changed.")
+                        try:
+                            result=controller_request(command)
+                        except Exception:
+                            self.respond_json({"error":"Execution unknown; cut servo power and inspect. No retry."},503)
+                            return
+                        self.respond_json(result)
+            except Exception as exc:
+                self.respond_json({"error":str(exc)},400)
+            return
 
         if parsed.path in ("/calibration/jog", "/calibration/stop"):
             pc_ip = os.environ.get("IRIS_PC_IP", "192.168.1.213")
@@ -4087,7 +4151,9 @@ if __name__ == "__main__":
     print("╚══════════════════════════════════════════════════╝")
     print()
 
-    if IRIS_TRANSPORT == "bluetooth":
+    if IRIS_TRANSPORT == "ssh":
+        print("SSH commissioning mode; legacy full-arm transport disabled.")
+    elif IRIS_TRANSPORT == "bluetooth":
         if not connect_pi():
             print("⚠ Pi controller not connected. No actuator movement is available.\n")
     elif IRIS_TRANSPORT == "legacy_serial":
@@ -4121,7 +4187,7 @@ if __name__ == "__main__":
     class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
         daemon_threads = True
 
-    server = ThreadedHTTPServer(("0.0.0.0", HTTP_PORT), BridgeHandler)
+    server = ThreadedHTTPServer(("127.0.0.1" if IRIS_TRANSPORT == "ssh" else "0.0.0.0", HTTP_PORT), BridgeHandler)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
