@@ -21,6 +21,7 @@ import base64
 from iris_bluetooth_client import BluetoothServoClient
 from iris_gemini_commissioning import controller_request, target_for
 from iris_vision_commissioning import observe
+from iris_visual_feedback import measure_motion
 import secrets
 COMMISSION_LOCK = threading.Lock()
 COMMISSION_PENDING = {}
@@ -3376,7 +3377,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
         body = self.rfile.read(length).decode()
 
-        if parsed.path in ("/commission/plan", "/commission/move", "/commission/stop"):
+        if parsed.path in ("/commission/plan", "/commission/move", "/commission/stop", "/commission/feedback"):
             if (self.client_address[0] != "127.0.0.1" or self.headers.get("Host") != f"127.0.0.1:{HTTP_PORT}"
                 or self.headers.get("Origin") != f"http://127.0.0.1:{HTTP_PORT}"
                 or self.headers.get("X-IRIS-Session") != COMMISSION_TOKEN):
@@ -3387,6 +3388,12 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     self.respond_json(controller_request({"command":"STOP"}))
                     return
                 data = json.loads(body)
+                if parsed.path == "/commission/feedback":
+                    frames = [base64.b64decode(data[k], validate=True) for k in ("before", "after")]
+                    if any(not 100 <= len(f) <= 350000 or not f.startswith(b"\xff\xd8") for f in frames):
+                        raise ValueError("Invalid feedback frames.")
+                    self.respond_json(measure_motion(*frames))
+                    return
                 with COMMISSION_LOCK:
                     if parsed.path == "/commission/plan":
                         COMMISSION_PENDING.clear()
