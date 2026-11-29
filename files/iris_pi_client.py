@@ -1,5 +1,8 @@
-"""Authenticated TCP client for the IRIS Raspberry Pi PCA9685 controller."""
+"""Local-only TCP client for Pi-side IRIS tools.
 
+Remote Dell communication uses iris_bluetooth_client.py. This client is
+retained only for programs running on the Raspberry Pi itself.
+"""
 from __future__ import annotations
 
 import json
@@ -9,12 +12,11 @@ from typing import Any
 
 
 class PiServoClient:
-    def __init__(self, host: str, port: int, token: str, timeout: float = 1.0):
-        if not token:
-            raise ValueError("IRIS_TOKEN is required for the Pi controller.")
+    def __init__(self, host: str = "127.0.0.1", port: int = 8766, timeout: float = 1.0):
+        if host not in {"127.0.0.1", "::1", "localhost"}:
+            raise ValueError("PiServoClient is local-only. Use BluetoothServoClient for the Dell.")
         self.host = host
         self.port = int(port)
-        self.token = token
         self.timeout = float(timeout)
         self._socket: socket.socket | None = None
         self._reader: Any = None
@@ -47,7 +49,7 @@ class PiServoClient:
         self._reader = sock.makefile("rb")
 
     def _request(self, command: str, **values: Any) -> dict[str, Any]:
-        payload = {"command": command, "token": self.token, **values}
+        payload = {"command": command, **values}
         encoded = (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
         with self._lock:
             for attempt in range(2):
@@ -75,19 +77,14 @@ class PiServoClient:
         return self._request("SET_ANGLE", channel=int(channel), angle=float(angle))
 
     def set_angles(self, angles: dict[int | str, float]) -> dict[str, Any]:
-        """Send one coordinated arm target as a single network request."""
         normalized = {str(int(channel)): float(angle) for channel, angle in angles.items()}
         return self._request("SET_ANGLES", angles=normalized)
+
     def set_pulse(self, channel: int, pulse_us: float) -> dict[str, Any]:
         return self._request("SET_PULSE", channel=int(channel), pulse_us=float(pulse_us))
 
     def calibration_jog(self, channel: int, pulse_us: float) -> dict[str, Any]:
-        """Request a tightly bounded one-servo calibration movement on the Pi."""
-        return self._request(
-            "CALIBRATION_JOG",
-            channel=int(channel),
-            pulse_us=float(pulse_us),
-        )
+        return self._request("CALIBRATION_JOG", channel=int(channel), pulse_us=float(pulse_us))
 
     def stop(self) -> dict[str, Any]:
         return self._request("STOP")
