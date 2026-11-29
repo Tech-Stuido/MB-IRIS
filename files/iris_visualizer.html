@@ -1993,5 +1993,26 @@ function App() {
 
 ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
 </script>
-</body>
+<section id="irisCommission" style="position:fixed;right:12px;bottom:12px;width:min(400px,95vw);max-height:80vh;overflow:auto;z-index:99999;background:#172333;color:#fff;padding:16px;border:1px solid #567;border-radius:12px;font:14px system-ui">
+<h3 style="margin:0 0 8px">IRIS · See and Move</h3>
+<p>Supervised CH0–CH2 calibration via SSH. Camera images go to Google Gemini. No automatic grasping.</p>
+<video id="icVideo" autoplay playsinline muted style="width:100%;max-height:180px;background:#000"></video>
+<button id="icCamera">Enable camera / Gemini consent</button>
+<p id="icStatus" role="status">Checking controller…</p>
+<input id="icTask" placeholder="Ask IRIS what it sees or request a pulse step" maxlength="300" style="width:100%;box-sizing:border-box;padding:8px">
+<button id="icPlan" disabled>Ask IRIS</button> <button id="icMove" disabled>Move once</button> <button id="icStop" disabled style="background:#a33;color:white">STOP</button>
+<pre id="icResult" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+</section><script>
+(()=>{const $=id=>document.getElementById(id);let token=null,approval=null,stream=null,busy=false,stopped=false;
+const output=x=>$("icResult").textContent=typeof x==="string"?x:JSON.stringify(x,null,2);
+function buttons(){ $("icPlan").disabled=busy||!stream||!token||stopped;$("icMove").disabled=busy||!approval||stopped;$("icStop").disabled=!token||stopped; }
+async function status(){try{const r=await fetch("/commission/status",{cache:"no-store"}),d=await r.json();if(!r.ok)throw Error(d.error);token=d.token;const c=d.controller;$("icStatus").textContent="Pi connected · CH"+c.calibration_channel+" · last pulse "+(c.last_jog_us??"not initialized");}catch(e){token=null;approval=null;$("icStatus").textContent=e.message;}buttons();}
+$("icCamera").onclick=async()=>{if(!confirm("Allow IRIS to send camera snapshots to Google Gemini when you ask a question?"))return;try{if(stream)stream.getTracks().forEach(t=>t.stop());stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:480}},audio:false});$("icVideo").srcObject=stream;}catch(e){stream=null;output(e.message)}buttons()};
+async function post(path,body){const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json","X-IRIS-Session":token},body:JSON.stringify(body)});const d=await r.json();if(!r.ok||d.error)throw Error(d.error||"Request rejected");return d;}
+$("icPlan").onclick=async()=>{busy=true;approval=null;buttons();try{const v=$("icVideo");if(!v.videoWidth)throw Error("Camera not ready");const c=document.createElement("canvas");c.width=640;c.height=Math.round(v.videoHeight*640/v.videoWidth);c.getContext("2d").drawImage(v,0,0,c.width,c.height);const d=await post("/commission/plan",{message:$("icTask").value,camera_consent:true,jpeg:c.toDataURL("image/jpeg",.8).split(",")[1]});if(!stopped)approval=d.approval||null;output(d.observation+(d.command?"\nProposed: "+JSON.stringify(d.command):"\nNo movement proposed."));}catch(e){output(e.message)}finally{busy=false;buttons()}};
+$("icMove").onclick=async()=>{if(!approval||!confirm("Confirm one unloaded servo, clear workspace and accessible physical power cutoff."))return;const a=approval;approval=null;busy=true;buttons();try{output(await post("/commission/move",{approval:a,confirm:true}));}catch(e){output(e.message);stopped=true;}finally{busy=false;buttons();status()}};
+$("icStop").onclick=async()=>{stopped=true;approval=null;buttons();try{output(await post("/commission/stop",{}))}catch(e){output("STOP unconfirmed. Use physical power cutoff.")}};
+buttons();status();setInterval(status,5000);
+})();
+</script></body>
 </html>
