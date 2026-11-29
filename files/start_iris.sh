@@ -63,8 +63,13 @@ fi
 # One managed SSH connection for remote startup and forwarding.
 CONTROL_DIR=""
 WATCH_PID=""
+BRIDGE_PID=""
 PI_TARGET="${IRIS_PI_SSH:-genos@192.168.1.196}"
 cleanup() {
+    if [[ -n "$BRIDGE_PID" ]]; then
+        kill "$BRIDGE_PID" 2>/dev/null || true
+        wait "$BRIDGE_PID" 2>/dev/null || true
+    fi
     if [[ -n "$WATCH_PID" ]]; then
         kill "$WATCH_PID" 2>/dev/null || true
         wait "$WATCH_PID" 2>/dev/null || true
@@ -75,6 +80,25 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+if $web_mode; then
+    export IRIS_TRANSPORT=ssh IRIS_ALLOW_AUTONOMOUS_MOTION=0 IRIS_ALLOW_PRESET_MOTIONS=0
+    if "$PYTHON" -c 'import socket; s=socket.create_connection(("127.0.0.1",8765),1); s.close()' 2>/dev/null; then
+        echo "Port 8765 already in use. Close the earlier IRIS instance." >&2
+        exit 1
+    fi
+    "$PYTHON" -u "$ROOT/files/iris_bridge.py" &
+    BRIDGE_PID=$!
+    echo "Dashboard starting at http://127.0.0.1:8765; Pi connection proceeds separately."
+    ( for n in {1..30}; do
+        if "$PYTHON" -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8765/",timeout=1).close()' 2>/dev/null; then
+            "$PYTHON" -m webbrowser -t http://127.0.0.1:8765 >/dev/null 2>&1 || true
+            break
+        fi
+        sleep 1
+    done ) &
+fi
 if (( ${#mode[@]} )); then
     echo "Connecting to Raspberry Pi (password may be required once)."
     CONTROL_DIR="$(mktemp -d /tmp/iris-ssh.XXXXXXXX)"
@@ -94,7 +118,10 @@ if ss -H -ltn "sport = :8766" | grep -q .; then
     echo "Existing Pi controller retained; no automatic STOP reset."
     exit 0
 fi
-git pull --ff-only origin feature/safe-hardware-foundation
+if [ ! -f pi/iris_pca9685_server.py ]; then
+    echo "Pi controller source missing." >&2
+    exit 1
+fi
 if [ ! -x .venv/bin/python ]; then
     echo "Pi virtual environment missing." >&2
     exit 1
@@ -164,8 +191,8 @@ if $web_mode; then
         WATCH_PID=$!
     fi
     export IRIS_TRANSPORT=ssh IRIS_ALLOW_AUTONOMOUS_MOTION=0 IRIS_ALLOW_PRESET_MOTIONS=0
-    echo "Open http://127.0.0.1:8765 in your Dell browser."
-    "$PYTHON" files/iris_bridge.py
+    echo "IRIS dashboard: http://127.0.0.1:8765"
+    wait "$BRIDGE_PID"
 else
     "$PYTHON" files/iris_vision_commissioning.py "${mode[@]}" "$@"
 fi
