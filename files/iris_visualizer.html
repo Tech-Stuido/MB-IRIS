@@ -7,7 +7,7 @@
 <main>
 <section class="card wide"><h2>System overview</h2><div class="statusgrid"><div><small>AI configuration</small><strong id="ai">Checking…</strong></div><div><small>Raspberry Pi</small><strong id="pi">Checking…</strong></div><div><small>Active joint</small><strong id="joint">—</strong></div><div><small>Last PWM command</small><strong id="pulse">—</strong></div></div><p id="system" role="status">Connecting to IRIS…</p></section>
 <section class="card"><h2>Robot vision</h2><video id="camera" autoplay muted playsinline></video><div class="row" style="margin-top:12px"><button class="primary" id="enable">Enable camera</button><button id="disable" disabled>Turn off camera</button></div><p id="cameraStatus">Camera is off. Images are sent to Google Gemini only when you ask IRIS a question or request a visual check.</p></section>
-<section class="card"><h2>Talk to IRIS</h2><p>Ask about the camera scene or request a small movement of the selected joint.</p><div class="row"><button class="example" data-task="What can you see?">Describe scene</button><button class="example" data-task="Identify the robot arm and visible objects.">Identify objects</button></div><form id="form"><label for="task">Your instruction</label><input id="task" type="text" maxlength="300" required placeholder="What can you see?"><div class="row" style="margin-top:12px"><button class="primary" id="ask" disabled>Send to IRIS</button><button type="button" class="danger" id="stop" disabled>STOP robot</button></div></form><label class="notice"><input type="checkbox" id="arm"> Allow IRIS to execute one bounded joint movement per instruction. I confirm the selected servo is isolated and unloaded, the workspace is clear, and the physical power cutoff is accessible.</label><p class="notice">STOP holds the last PWM target. Use the physical power cutoff in an emergency.</p><h2>IRIS response</h2><div class="result" id="result" aria-live="polite">Enable the camera to begin.</div><div class="row" style="margin-top:12px"><button id="check" disabled>Observe result</button></div></section>
+<section class="card"><h2>Talk to IRIS</h2><p>Give IRIS one task. It will plan, execute and inspect each permitted step automatically.</p><div class="row"><button class="example" data-task="What can you see?">Describe scene</button><button class="example" data-task="Identify the robot arm and visible objects.">Identify objects</button></div><form id="form"><label for="task">Your instruction</label><input id="task" type="text" maxlength="300" required placeholder="What can you see?"><div class="row" style="margin-top:12px"><button class="primary" id="ask" disabled>Send to IRIS</button><button type="button" class="danger" id="stop" disabled>STOP robot</button></div></form><label class="notice"><input type="checkbox" id="arm"> START AI — Authorize bounded automatic calibration tasks for this session. I confirm the selected servo is isolated and unloaded, the workspace is clear, and the physical power cutoff is accessible.</label><p class="notice">STOP holds the last PWM target. Use the physical power cutoff in an emergency.</p><h2>IRIS response</h2><div class="result" id="result" aria-live="polite">Enable the camera to begin.</div><div class="row" style="margin-top:12px"><button id="check" disabled>Observe result</button></div></section>
 <section class="card wide"><h2>Guided arm commissioning</h2><p id="guide">Connect the Pi to begin. This procedure tests only the selected isolated joint; it does not establish mechanical endpoints.</p><div class="row"><button id="guided" class="primary" disabled>Let IRIS test the selected joint</button><button id="verified" disabled>I observed physical movement</button></div><div id="jointProgress" class="result" style="margin-top:12px"></div></section><section class="card wide"><h2>Activity</h2><ul class="history" id="history"><li>No commands yet.</li></ul><p><a href="/legacy">Previous 3D interface (legacy)</a> · <a href="/calibration">Calibration tools</a></p></section>
 </main><script>
 "use strict";
@@ -18,7 +18,7 @@ function log(text){history.unshift(new Date().toLocaleTimeString()+" — "+text)
 function ready(){return controller?.status==="ok"&&controller.hardware_enabled===true&&controller.calibration_mode===true&&controller.stop_latched===false&&controller.coordinated_motion_enabled===false&&[0,1,2].includes(controller.calibration_channel)}
 function renderGuide(){const ch=controller?.calibration_channel;$("guide").textContent=ready()?"Active: CH"+ch+" "+names[ch]+". IRIS will request a reference, then a bounded pulse step and camera check. Confirm actual movement once.":"Select and isolate a supported joint on the Pi before testing. Coupled shoulder and base remain locked.";$("jointProgress").textContent=names.map((n,i)=>"CH"+i+" "+n+" — "+(evidence[i]?"Movement observed (not calibrated)":i>=4?"Mechanical calibration required":i===3?"Elbow calibration workflow pending":"Not verified in this session")).join("\n");}
 function clearPlan(){approval=null;clearTimeout(planTimer);}
-function buttons(){ $("guided").disabled=busy||guided||!stream||!configured||!token||!ready()||!$("arm").checked||latched||uncertain||stopPending;$("verified").disabled=!guidedAck||busy||guided||latched||uncertain; $("arm").disabled=busy||!stream||!ready()||latched||uncertain||stopPending;if(!ready()||latched||uncertain||stopPending) $("arm").checked=false; $("ask").disabled=busy||!stream||!token||!configured;$("check").disabled=$("ask").disabled;$("stop").disabled=!token||controller?.status!=="ok"||stopPending||controller.stop_latched===true;$("disable").disabled=!stream;}
+function buttons(){ $("guided").disabled=busy||guided||!stream||!configured||!token||!ready()||!$("arm").checked||latched||uncertain||stopPending;$("verified").disabled=!guidedAck||busy||guided||latched||uncertain; $("arm").disabled=busy||!stream||!ready()||latched||uncertain||stopPending;if(!ready()||latched||uncertain||stopPending) $("arm").checked=false; $("ask").disabled=busy||guided||!stream||!token||!configured;$("check").disabled=$("ask").disabled;$("stop").disabled=!token||controller?.status!=="ok"||stopPending||controller.stop_latched===true;$("disable").disabled=!stream;}
 async function status(){try{const r=await fetch("/commission/status",{cache:"no-store",signal:AbortSignal.timeout(4500)});const d=await r.json();if(!r.ok)throw Error(d.error);token=d.token;configured=d.ai_configured===true;controller=d.controller;$("ai").textContent=configured?"API key loaded":"API key missing";$("pi").textContent=controller?.status==="ok"?"Connected via SSH":"Disconnected";$("joint").textContent=controller?.calibration_channel!=null?"CH"+controller.calibration_channel+" · "+(names[controller.calibration_channel]||"Unknown"):"—";$("pulse").textContent=controller?.last_jog_us!=null?controller.last_jog_us+" µs":"Not initialized";$("system").textContent=uncertain?"Movement outcome unknown. Cut power and inspect before restarting.":latched||controller?.stop_latched?"STOP latched. Deliberate controller restart required.":ready()?"Controller ready for supervised calibration.": "Vision can operate independently. Physical movement is locked.";if(!ready())clearPlan();renderGuide();}catch(e){token=null;controller=null;configured=false;clearPlan();$("system").textContent="IRIS connection failed: "+e.message;}buttons();}
 async function post(path,body){const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json","X-IRIS-Session":token},body:JSON.stringify(body),signal:AbortSignal.timeout(path.endsWith("/plan")?40000:6000)});const d=await r.json();if(!r.ok||d.error)throw Error(d.error||"Request failed");return d;}
 $("enable").onclick=async()=>{if(stream)return;if(!confirm("Allow IRIS to send camera snapshots to Google Gemini when requested?"))return;try{stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:960},height:{ideal:720}},audio:false});$("camera").srcObject=stream;$("cameraStatus").textContent="Camera connected. Ready for visual analysis.";log("Camera enabled");}catch(e){$("cameraStatus").textContent="Camera unavailable: "+e.message;}buttons();};
@@ -27,32 +27,41 @@ function jpeg(){const v=$("camera");if(!v.videoWidth)throw Error("Camera not rea
 async function ask(message,observeOnly=false){
  if(busy||!stream||!token||!configured||!message)return;
  const authorized=!observeOnly&&$("arm").checked&&ready()&&!latched&&!uncertain&&!stopPending;
+ const activeChannel=controller?.calibration_channel;
+ const deadline=Date.now()+90000;
  busy=true;clearPlan();buttons();
  $("result").textContent="IRIS is analyzing the camera image…";
- let executionStarted=false;
+ let executionStarted=false, steps=0, records=[];
+ const stillAuthorized=()=>authorized&&stream&&$("arm").checked&&ready()&&controller.calibration_channel===activeChannel&&!latched&&!uncertain&&!stopPending&&Date.now()<deadline;
  try{
-  const d=await post("/commission/plan",{message,camera_consent:true,jpeg:jpeg(),observe_only:!authorized});
-  $("result").textContent=d.observation+(d.movement_error?"\n"+d.movement_error:"");
-  log("Gemini responded: "+message);
-  if(!authorized||!d.approval||!stream||!$("arm").checked||!ready()||latched||uncertain||stopPending){
-   $("result").textContent+="\n\nNo physical movement.";
-   return;
+  const maxSteps=guided?1:6;
+  for(let i=0;i<maxSteps;i++){
+   if(i>0&&!stillAuthorized())break;
+   const task=i===0?message:("Original task: "+message.slice(0,180)+"; acknowledged steps: "+records.join(", ")+"; choose next required step or hold if done/unsafe.").slice(0,300);
+   const d=await post("/commission/plan",{message:task,camera_consent:true,jpeg:jpeg(),observe_only:!stillAuthorized()});
+   if(latched||stopPending)break;
+   $("result").textContent=d.observation+(d.movement_error?"\n"+d.movement_error:"")+"\nAcknowledged steps: "+steps;
+   if(!d.approval||!stillAuthorized())break;
+   executionStarted=true;
+   const ack=await post("/commission/move",{approval:d.approval,confirm:true});
+   if(ack.status!=="calibration_jogged"||ack.channel!==activeChannel)throw Error(ack.error||"Movement not acknowledged");
+   executionStarted=false;steps++;records.push(String(ack.pulse_us));
+   if(guided)guidedAck={channel:ack.channel,pulse:ack.pulse_us};
+   log("PWM acknowledged: CH"+ack.channel+" · "+ack.pulse_us+" µs");
+   await new Promise(resolve=>setTimeout(resolve,1100));
+   if(!stillAuthorized())break;
+   await status();
+   if(!stillAuthorized())break;
   }
-  executionStarted=true;
-  const ack=await post("/commission/move",{approval:d.approval,confirm:true});
-  if(ack.status!=="calibration_jogged")throw Error(ack.error||"Movement not acknowledged");
-  $("result").textContent=d.observation+"\n\nPWM acknowledged: CH"+ack.channel+" · "+ack.pulse_us+" µs. Checking camera…";
-  log("PWM command acknowledged");
-  executionStarted=false;
-  if(guided) guidedAck={channel:ack.channel,pulse:ack.pulse_us};
-  await new Promise(resolve=>setTimeout(resolve,1100));
-  if(stream&&!latched&&!stopPending){
+  if(steps&&stream&&!latched&&!stopPending){
    try{
-    const after=await post("/commission/plan",{message:"Describe the current visible servo and any observed result. Do not move.",camera_consent:true,jpeg:jpeg(),observe_only:true});
-    $("result").textContent+="\n\nCamera check: "+after.observation+"\nJoint position is not independently measured.";
-   }catch(e){$("result").textContent+="\nCamera check unavailable: "+e.message;}
+    const after=await post("/commission/plan",{message:"Describe the current visible servo. Do not move. Do not claim measured joint position.",camera_consent:true,jpeg:jpeg(),observe_only:true});
+    if(!latched&&!stopPending)$("result").textContent+="\n\nFinal camera check: "+after.observation+"\nAcknowledged PWM steps: "+steps+". Physical position is not independently measured.";
+   }catch(e){if(!latched)$("result").textContent+="\nCamera check unavailable: "+e.message;}
   }
- }catch(e){if(executionStarted){uncertain=true;$("arm").checked=false;}$("result").textContent=e.message+(uncertain?" — cut servo power and inspect before proceeding.":"");log("Request failed: "+e.message);}
+  if(!latched&&!stopPending&&steps===0)$("result").textContent+="\nNo movement executed.";
+  if(!latched&&!stopPending&&steps===maxSteps)$("result").textContent+="\nTask step limit reached; no further motion.";
+ }catch(e){if(executionStarted){uncertain=true;$("arm").checked=false;}if(!latched)$("result").textContent=e.message+(uncertain?" — cut servo power and inspect before proceeding.":"");log("Task failed: "+e.message);}
  finally{busy=false;await status();}
 }
 $("arm").onchange=buttons;
