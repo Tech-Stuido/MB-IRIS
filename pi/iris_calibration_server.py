@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Local-only web calibration panel for IRIS wrist pitch on Raspberry Pi.
-
-Open http://127.0.0.1:8767 on the Pi itself. This panel only exposes CH2,
-and only within the temporary 1475-1525 us jog window in servo_calibration.json.
-It talks to the existing Pi PCA9685 controller over loopback TCP.
-"""
+"""Local-only calibration panel for controller-selected CH0–CH3 over loopback TCP."""
 from __future__ import annotations
 
 import json
@@ -19,7 +14,7 @@ PORT = int(os.environ.get("IRIS_CALIBRATION_UI_PORT", "8767"))
 CONTROLLER_HOST = "127.0.0.1"
 CONTROLLER_PORT = int(os.environ.get("IRIS_PI_PORT", "8766"))
 CONFIG_PATH = Path(__file__).with_name("servo_calibration.json")
-CHANNEL = 2
+CHANNELS = {0: (1500, 1475, 1525), 1: (1550, 1525, 1575), 2: (1500, 1475, 1525), 3: (1500, 1475, 1525)}
 
 with CONFIG_PATH.open("r", encoding="utf-8") as f:
     CONFIG = json.load(f)
@@ -45,7 +40,7 @@ def controller_request(command: dict[str, Any]) -> dict[str, Any]:
 PAGE = r'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MB IRIS — CH2 Wrist Calibration</title>
+<title>MB IRIS — Servo Calibration</title>
 <style>
 :root{color-scheme:dark;font-family:system-ui,sans-serif}body{margin:0;background:#101522;color:#f3f5fa}
 main{max-width:620px;margin:24px auto;padding:22px}section{background:#1b2536;border:1px solid #34435b;border-radius:16px;padding:20px;margin:14px 0}
@@ -55,45 +50,67 @@ button{border:0;border-radius:10px;padding:13px 18px;font-size:1rem;font-weight:
 button:disabled{opacity:.35;cursor:not-allowed}#status,#result{white-space:pre-wrap;line-height:1.55;overflow-wrap:anywhere}
 .warning{color:#ffd38a}.row{display:flex;justify-content:center;flex-wrap:wrap}
 </style></head><body><main>
-<h1>MB IRIS — Wrist Up/Down</h1><p class="muted">Raspberry Pi calibration • PCA9685 CH2 • MG90S</p>
+<h1>MB IRIS — Servo Calibration</h1><p class="muted">Raspberry Pi calibration • PCA9685</p><section><label for="channel">Select servo channel</label><select id="channel" style="display:block;width:100%;padding:12px;margin-top:10px;font-size:1rem"><option value="0">CH0 — Gripper</option><option value="1">CH1 — Wrist rotation</option><option value="2" selected>CH2 — Wrist up/down</option><option value="3">CH3 — Elbow</option><option value="4" disabled>CH4 — Shoulder A (not commissioned)</option><option value="5" disabled>CH5 — Shoulder B (not commissioned)</option><option value="6" disabled>CH6 — Base (not commissioned)</option></select><p id="selectionHint" class="warning"></p></section>
 <section><b>Controller status</b><p id="status">Checking Pi controller…</p><button class="step" id="refresh">Refresh status</button></section>
 <section><p class="warning"><b>Safety:</b> Keep the horn and linkage removed. Use the external 5V servo supply with common ground. Stop immediately if the servo buzzes, stalls, heats up, or behaves unexpectedly.</p>
-<div class="pulse" id="value">1500 µs</div>
+<div class="pulse" id="value">1500 µs</div><input id="slider" aria-label="Pulse width" type="range" min="1475" max="1525" step="5" value="1500" style="width:100%;accent-color:#55d6a4">
 <div class="row"><button class="step" id="minus">−5 µs</button><button class="step" id="plus">+5 µs</button></div>
-<p class="muted">Allowed temporary range: 1475–1525 µs. Each press changes the value only; it does not move the servo.</p>
-<div class="row"><button class="send" id="send" disabled>Send pulse to CH2</button><button class="stop" id="stop" disabled>STOP</button></div>
+<p class="muted" id="rangeText"></p>
+<div class="row"><button class="send" id="send" disabled>Send pulse</button><button class="stop" id="stop" disabled>STOP</button></div>
 </section>
 <section><b>Last result</b><p id="result">No pulse sent yet.</p></section>
 </main><script>
-let pulse=1500,ready=false;
+let pulse=1500,ready=false,busy=false,uncertain=false,controller={},initialized=false;
 const $=id=>document.getElementById(id);
-function show(){ $('value').textContent=pulse+' µs'; }
-function change(delta){pulse=Math.max(1475,Math.min(1525,pulse+delta));show();}
+const ranges={0:[1500,1475,1525],1:[1550,1525,1575],2:[1500,1475,1525],3:[1500,1475,1525]};
+const selected=()=>Number($('channel').value);
+function show(){
+ const ch=selected(),[center,min,max]=ranges[ch];
+ $('slider').min=min;$('slider').max=max;$('slider').value=pulse;
+ $('value').textContent=pulse+' µs';
+ $('rangeText').textContent='Temporary range: '+min+'–'+max+' µs. Slider previews a pulse; Send executes one command.';
+ $('send').textContent='Send pulse to CH'+ch;
+ const last=controller.last_jog_us;
+ const valid=last==null?pulse===center:Math.abs(pulse-last)<=5;
+ $('send').disabled=!ready||busy||uncertain||!valid;
+ $('stop').disabled=busy||controller.status!=='ok'||controller.stop_latched===true;
+ $('channel').disabled=busy;
+ $('selectionHint').textContent=uncertain?'Execution uncertain. Cut servo power and inspect before reloading.':controller.calibration_channel!==ch?'Controller is set to CH'+(controller.calibration_channel??'?')+'. Switch off servo power and restart it with IRIS_CALIBRATION_CHANNEL='+ch+'.':!valid?'Start at the reference or select a pulse within 5 µs of the last acknowledgment.':'Selected channel matches the controller.';
+}
+function select(){const ch=selected();pulse=controller.calibration_channel===ch&&controller.last_jog_us!=null?controller.last_jog_us:ranges[ch][0];ready=controller.status==='ok'&&controller.hardware_enabled===true&&controller.calibration_mode===true&&controller.coordinated_motion_enabled===false&&controller.stop_latched===false&&controller.calibration_channel===ch;show();}
+$('channel').onchange=select;
+function change(delta){const [,min,max]=ranges[selected()];pulse=Math.max(min,Math.min(max,pulse+delta));show();}
 $('minus').onclick=()=>change(-5);$('plus').onclick=()=>change(5);
+$('slider').oninput=()=>{pulse=Number($('slider').value);show();};
 async function status(){
+ if(busy)return;
  try{
   const r=await fetch('/api/status',{cache:'no-store'}),d=await r.json();
-  const c=d.controller||{};
-  ready=d.ok===true&&c.hardware_enabled===true&&c.calibration_mode===true&&c.stop_latched!==true;
+  controller=d.controller||{};
+  if(!initialized&&d.ok&&ranges[controller.calibration_channel]){$('channel').value=controller.calibration_channel;initialized=true;select();}
+  ready=d.ok===true&&controller.hardware_enabled===true&&controller.calibration_mode===true&&controller.coordinated_motion_enabled===false&&controller.stop_latched===false&&controller.calibration_channel===selected();
   $('status').textContent='Pi controller: '+(d.ok?'CONNECTED':'NOT CONNECTED')+
-   '\nHardware output: '+(c.hardware_enabled?'ON':'OFF / DRY RUN')+
-   '\nCalibration mode: '+(c.calibration_mode?'ON':'OFF')+
-   '\nSTOP latch: '+(c.stop_latched?'ACTIVE':'clear')+
-   '\nCH2 jog: '+(ready?'READY':'LOCKED');
-  $('send').disabled=!ready;$('stop').disabled=!d.ok||c.stop_latched===true;
- }catch(e){ready=false;$('status').textContent='Controller unavailable: '+e;$('send').disabled=true;$('stop').disabled=true;}
+   '\nHardware output: '+(controller.hardware_enabled?'ON':'OFF / DRY RUN')+
+   '\nCalibration mode: '+(controller.calibration_mode?'ON':'OFF')+
+   '\nActive channel: '+(controller.calibration_channel??'unknown')+
+   '\nLast pulse: '+(controller.last_jog_us??'not initialized')+
+   '\nSTOP latch: '+(controller.stop_latched?'ACTIVE':'clear')+
+   '\nSelected jog: '+(ready?'READY':'LOCKED');
+ }catch(e){ready=false;controller={};$('status').textContent='Controller unavailable: '+e;}show();
 }
 $('send').onclick=async()=>{
- $('send').disabled=true;
- try{const r=await fetch('/api/jog',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pulse_us:pulse})});$('result').textContent=JSON.stringify(await r.json(),null,2);}
- catch(e){$('result').textContent='Request failed: '+e;}
- await status();
+ if($('send').disabled)return;
+ busy=true;show();
+ try{const r=await fetch('/api/jog',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({channel:selected(),pulse_us:pulse})});const d=await r.json();$('result').textContent=JSON.stringify(d,null,2);if(d.execution_unknown)uncertain=true;}
+ catch(e){uncertain=true;$('result').textContent='Execution unknown: '+e;}
+ setTimeout(()=>{busy=false;status();},1100);
 };
 $('stop').onclick=async()=>{
- if(!confirm('Latch STOP? The controller will reject commands until it is deliberately restarted.'))return;
+ if(!confirm('Latch STOP? Last PWM is held; use physical power cutoff for emergencies.'))return;
+ busy=true;show();
  try{const r=await fetch('/api/stop',{method:'POST'});$('result').textContent=JSON.stringify(await r.json(),null,2);}
- catch(e){$('result').textContent='STOP failed: '+e;}
- await status();
+ catch(e){uncertain=true;$('result').textContent='STOP unconfirmed: '+e;}
+ finally{busy=false;await status();}
 };
 $('refresh').onclick=status;show();status();setInterval(status,2500);
 </script></body></html>'''
@@ -127,6 +144,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self) -> None:
+        if self.headers.get("Host") != f"127.0.0.1:{PORT}" or self.headers.get("Origin") != f"http://127.0.0.1:{PORT}":
+            self.send_json(403, {"status": "error", "error": "Local browser origin required."})
+            return
         if self.path not in {"/api/jog", "/api/stop"}:
             self.send_error(404)
             return
@@ -138,10 +158,25 @@ class Handler(BaseHTTPRequestHandler):
                 if not 1 <= length <= 1024:
                     raise ValueError("Invalid request size.")
                 body = json.loads(self.rfile.read(length).decode("utf-8"))
-                pulse = float(body["pulse_us"])
-                if not 1475 <= pulse <= 1525 or (pulse - 1475) % 5 != 0:
-                    raise ValueError("CH2 pulse must be 1475–1525 µs in 5 µs steps.")
-                result = controller_request({"command": "CALIBRATION_JOG", "channel": CHANNEL, "pulse_us": pulse})
+                channel, pulse = body["channel"], body["pulse_us"]
+                if type(channel) is not int or channel not in CHANNELS or type(pulse) is not int:
+                    raise ValueError("Unsupported channel or pulse.")
+                center, lower, upper = CHANNELS[channel]
+                if not lower <= pulse <= upper or pulse % 5:
+                    raise ValueError("Pulse outside temporary calibration range.")
+                status = controller_request({"command": "PING"})
+                if not (status.get("status") == "ok" and status.get("hardware_enabled") is True
+                        and status.get("calibration_mode") is True and status.get("stop_latched") is False
+                        and status.get("coordinated_motion_enabled") is False and status.get("calibration_channel") == channel):
+                    raise ValueError("Selected channel does not match controller or movement is locked.")
+                last = status.get("last_jog_us")
+                if (last is None and pulse != center) or (last is not None and abs(pulse - last) > 5):
+                    raise ValueError("Start at reference; then use 5 us steps.")
+                try:
+                    result = controller_request({"command": "CALIBRATION_JOG", "channel": channel, "pulse_us": pulse})
+                except Exception:
+                    self.send_json(503, {"status": "error", "execution_unknown": True})
+                    return
             self.send_json(200 if result.get("status") not in {"rejected"} else 400, result)
         except Exception as exc:
             self.send_json(400, {"status": "error", "error": str(exc)})
@@ -151,6 +186,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print(f"IRIS CH2 calibration UI: http://{HOST}:{PORT}/")
+    print(f"IRIS servo calibration UI: http://{HOST}:{PORT}/")
     print("Local-only web interface. Hardware output remains controlled by Pi controller gates.")
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
