@@ -33,7 +33,13 @@ IFS= read -r GEMINI_API_KEY < "$KEYFILE"
 export GEMINI_API_KEY
 export IRIS_GEMINI_MODEL="${IRIS_GEMINI_MODEL:-gemini-robotics-er-2-preview}"
 mode=()
+web_mode=false
 case "${1:-}" in
+    --web)
+        web_mode=true
+        mode=(--move)
+        shift
+        ;;
     --move)
         mode=(--move)
         shift
@@ -48,7 +54,9 @@ if (( $# > 0 )); then
         exit 2
     fi
 fi
-if ! python3 -c 'import cv2' >/dev/null 2>&1; then
+PYTHON=python3
+if [[ -x "$ROOT/.venv/bin/python" ]]; then PYTHON="$ROOT/.venv/bin/python"; fi
+if ! "$PYTHON" -c 'import cv2' >/dev/null 2>&1; then
     echo "OpenCV missing. Install with: sudo apt install python3-opencv" >&2
     exit 1
 fi
@@ -99,4 +107,10 @@ except Exception as e:
 PY
 fi
 cd "$ROOT"
-python3 files/iris_vision_commissioning.py "${mode[@]}" "$@"
+if $web_mode; then
+    export IRIS_TRANSPORT=ssh IRIS_ALLOW_AUTONOMOUS_MOTION=0 IRIS_ALLOW_PRESET_MOTIONS=0
+    echo "Open http://127.0.0.1:8765 in your Dell browser."
+    "$PYTHON" files/iris_bridge.py
+else
+    "$PYTHON" files/iris_vision_commissioning.py "${mode[@]}" "$@"
+fi
