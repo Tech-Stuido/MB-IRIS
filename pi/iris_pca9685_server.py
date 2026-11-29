@@ -19,6 +19,7 @@ import math
 import os
 import socketserver
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +46,11 @@ if not isinstance(CHANNELS, dict):
 pca: PCA9685 | None = None
 STOP_LATCHED = False
 COMMAND_LOCK = threading.RLock()
+CALIBRATION_CHANNEL = int(os.environ.get('IRIS_CALIBRATION_CHANNEL', '2'))
+if CALIBRATION_CHANNEL not in (2, 3):
+    raise ValueError('Only CH2 or CH3 may be selected during commissioning.')
+LAST_JOG = None
+LAST_JOG_TIME = 0.0
 if HARDWARE_ENABLED:
     i2c = busio.I2C(board.SCL, board.SDA)
     pca = PCA9685(i2c)
@@ -230,10 +236,10 @@ def calibration_jog(channel: int, pulse_us: float) -> dict[str, Any]:
         raise PermissionError(
             "Calibration jog requires IRIS_ENABLE_HARDWARE=1 and IRIS_CALIBRATION_MODE=1."
         )
-    if channel != 2:
-        raise ValueError("Only CH2 wrist pitch is authorized for this calibration stage.")
+    if channel != CALIBRATION_CHANNEL:
+        raise ValueError("Only the explicitly selected calibration channel is authorized.")
     if not 1475 <= pulse_us <= 1525 or (pulse_us - 1475) % 5 != 0:
-        raise ValueError("CH2 requires 1475–1525 us in 5 us steps.")
+        raise ValueError("Calibration requires 1475–1525 us in 5 us steps.")
     if not math.isfinite(pulse_us):
         raise ValueError("Pulse width must be a finite number.")
     item = CHANNELS.get(str(channel))
@@ -250,7 +256,16 @@ def calibration_jog(channel: int, pulse_us: float) -> dict[str, Any]:
             f"Pulse {pulse_us:g} us is outside the temporary channel {channel} "
             f"jog window ({jog_min:g}-{jog_max:g} us)."
         )
+    global LAST_JOG, LAST_JOG_TIME
+    if channel == 3:
+        if LAST_JOG is None and pulse_us != 1500:
+            raise ValueError("CH3 must start at the 1500 us reference.")
+        if LAST_JOG is not None and abs(pulse_us - LAST_JOG) > 5:
+            raise ValueError("CH3 allows only 5 us per command.")
+        if time.monotonic() - LAST_JOG_TIME < 1:
+            raise ValueError("Wait at least one second between CH3 commands.")
     pca.channels[channel].duty_cycle = pulse_to_duty_cycle(pulse_us)
+    LAST_JOG, LAST_JOG_TIME = pulse_us, time.monotonic()
     return response(
         "calibration_jogged",
         hardware_moved=True,
@@ -280,6 +295,7 @@ def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
             ],
             full_arm_ready=all_arm_channels_calibrated(),
             calibration_mode=CALIBRATION_MODE,
+            calibration_channel=CALIBRATION_CHANNEL,
             coordinated_motion_enabled=COORDINATED_MOTION_ENABLED,
             stop_latched=STOP_LATCHED,
         )
