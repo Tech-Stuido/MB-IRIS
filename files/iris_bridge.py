@@ -3144,18 +3144,24 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 self.respond_json({"error": "Local only"}, 403)
                 return
             try:
-                self.respond_json({"controller": controller_request({"command":"PING"}), "token": COMMISSION_TOKEN})
+                controller = controller_request({"command":"PING"})
             except Exception:
-                self.respond_json({"error":"Pi controller unavailable"},503)
+                controller = None
+            self.respond_json({"controller": controller, "token": COMMISSION_TOKEN, "ai_configured": bool(GEMINI_API_KEY)})
             return
 
         if parsed.path == "/ping":
             pi_status = pi_client.ping() if pi_client is not None else None
+            if IRIS_TRANSPORT == "ssh":
+                try:
+                    pi_status = controller_request({"command":"PING"})
+                except Exception:
+                    pi_status = None
             self.respond_json({
                 "status": "ok",
                 "transport": IRIS_TRANSPORT,
                 "serial": ser is not None and ser.is_open,
-                "controller_connected": bool(pi_status and pi_status.get("status") == "ok") if IRIS_TRANSPORT == "bluetooth" else bool(ser and ser.is_open),
+                "controller_connected": bool(pi_status and pi_status.get("status") == "ok") if IRIS_TRANSPORT in ("bluetooth","ssh") else bool(ser and ser.is_open),
                 "controller": pi_status,
                 "ikpy": True,
                 "vision": vision_info.get("loaded", False)
@@ -3386,12 +3392,16 @@ class BridgeHandler(BaseHTTPRequestHandler):
                             raise ValueError("Enter a short instruction.")
                         if data.get("camera_consent") is not True:
                             raise ValueError("Camera upload consent required.")
-                        status = controller_request({"command":"PING"})
+                        try:
+                            status = controller_request({"command":"PING"})
+                        except Exception:
+                            status = {}
                         frame = base64.b64decode(data["jpeg"], validate=True)
                         if not 100 <= len(frame) <= 500000 or not frame.startswith(b"\xff\xd8"):
                             raise ValueError("Invalid camera JPEG.")
                         result = observe(frame, task, status)
-                        if result["action"] == "hold":
+                        if result["action"] == "hold" or not status:
+                            result["action"] = "hold"
                             self.respond_json(result)
                             return
                         command = target_for({k:result[k] for k in ("joint","action")},status)
