@@ -45,12 +45,12 @@ scan off
 quit
 ```
 
-The Pi must also pair and trust the Dell. The Pi server setup will document
-that side and configure the Dell MAC as its only allowed Bluetooth peer.
+The Pi must also pair and trust the Dell. Configure the Dell MAC on the Pi
+as its only allowed Bluetooth peer using `IRIS_ALLOWED_DELL_BT_MAC`.
 
 ## Safe connection test
 
-After the Pi RFCOMM server has been installed and started:
+After following `PI_BLUETOOTH_SETUP.md` on the Pi and starting its RFCOMM server:
 
 ```bash
 cd ~/MB-IRIS
@@ -64,9 +64,8 @@ A successful test prints the Pi controller status. This test sends only
 
 ## Important
 
-Bluetooth pairing is the link-level trust mechanism, not a substitute for
-mechanical calibration or the Pi's command safety gates. Keep all servo
-channels disabled and hardware output off while testing the connection.
-The Pi server will bind the existing TCP controller to loopback so the Dell
-cannot bypass the Bluetooth link over the LAN. The local Pi calibration page
-will also use loopback and will not need a token.
+Bluetooth pairing and the Pi MAC allow-list provide link trust checks, not a
+substitute for mechanical calibration or the Pi command safety gates. Keep
+all servo channels disabled and hardware output off while testing. The Pi TCP
+controller is loopback-only, and the local calibration page needs no token.
+The Dell client supports `IRIS_BT_CHANNEL` (default 1).
