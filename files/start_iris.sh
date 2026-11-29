@@ -50,7 +50,7 @@ case "${1:-}" in
 esac
 if (( $# > 0 )); then
     if [[ $# -ne 2 || "$1" != "--camera" || ! "$2" =~ ^[0-9]+$ ]]; then
-        echo "Usage: bash files/start_iris.sh [--reset-key] [--move|--vision-only] [--camera N]" >&2
+        echo "Usage: bash files/start_iris.sh [--reset-key] [--web|--move|--vision-only] [--camera N]" >&2
         exit 2
     fi
 fi
@@ -82,19 +82,23 @@ PY
     then
         echo "Opening SSH tunnel to $PI_TARGET (Pi password may be required)."
         CONTROL_DIR="$(mktemp -d /tmp/iris-ssh.XXXXXXXX)"
-        ssh -fN -M -S "$CONTROL_DIR/socket" -o ExitOnForwardFailure=yes \
+        if ! ssh -fN -M -S "$CONTROL_DIR/socket" -o ExitOnForwardFailure=yes \
             -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
-            -o ConnectTimeout=10 -L 127.0.0.1:8766:127.0.0.1:8766 "$PI_TARGET"
+            -o ConnectTimeout=10 -L 127.0.0.1:8766:127.0.0.1:8766 "$PI_TARGET"; then
+            if ! $web_mode; then exit 1; fi
+            echo "SSH unavailable; starting website in vision-only mode."
+        fi
     fi
     echo "Checking Raspberry Pi controller..."
     # Read-only preflight; does not command physical movement.
-    python3 - <<'PY'
+    if ! python3 - <<'PY'
 import json, socket
 try:
     with socket.create_connection(("127.0.0.1",8766),timeout=3) as s:
         s.sendall(b'{"command":"PING"}\n')
         with s.makefile("rb") as f:
             status=json.loads(f.readline(4097))
+    print("Controller status:", json.dumps(status, indent=2))
     if not (status.get("status")=="ok" and status.get("hardware_enabled") is True
             and status.get("calibration_mode") is True and status.get("stop_latched") is False
             and status.get("coordinated_motion_enabled") is False
@@ -105,6 +109,10 @@ except Exception as e:
     raise SystemExit("Controller preflight failed: "+str(e)+
         "\nThe tunnel may be open but the Pi controller is unavailable or locked. Keep servo power off and check the controller on the Pi.")
 PY
+    then
+        if ! $web_mode; then exit 1; fi
+        echo "Movement locked; starting website anyway. Camera AI is available independently."
+    fi
 fi
 cd "$ROOT"
 if $web_mode; then
