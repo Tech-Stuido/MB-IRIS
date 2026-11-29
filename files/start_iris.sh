@@ -52,7 +52,33 @@ if ! python3 -c 'import cv2' >/dev/null 2>&1; then
     echo "OpenCV missing. Install with: sudo apt install python3-opencv" >&2
     exit 1
 fi
+# Own only the SSH connection we create; never kill an existing tunnel.
+CONTROL_DIR=""
+cleanup() {
+    if [[ -n "$CONTROL_DIR" ]]; then
+        ssh -S "$CONTROL_DIR/socket" -O exit "$PI_TARGET" >/dev/null 2>&1 || true
+        rm -rf -- "$CONTROL_DIR"
+    fi
+}
+trap cleanup EXIT
+PI_TARGET="${IRIS_PI_SSH:-genos@192.168.1.196}"
 if (( ${#mode[@]} )); then
+    if ! python3 - <<'PY'
+import socket
+try:
+    with socket.create_connection(("127.0.0.1",8766),timeout=2):
+        pass
+except OSError:
+    raise SystemExit(1)
+PY
+    then
+        echo "Opening SSH tunnel to $PI_TARGET (Pi password may be required)."
+        CONTROL_DIR="$(mktemp -d /tmp/iris-ssh.XXXXXXXX)"
+        ssh -fN -M -S "$CONTROL_DIR/socket" -o ExitOnForwardFailure=yes \
+            -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+            -o ConnectTimeout=10 -L 127.0.0.1:8766:127.0.0.1:8766 "$PI_TARGET"
+    fi
+    echo "Checking Raspberry Pi controller..."
     # Read-only preflight; does not command physical movement.
     python3 - <<'PY'
 import json, socket
@@ -69,8 +95,8 @@ try:
     print("Connected to Pi controller; active channel:",status["calibration_channel"])
 except Exception as e:
     raise SystemExit("Controller preflight failed: "+str(e)+
-        "\nKeep servo power off and check the Pi controller and existing SSH tunnel.")
+        "\nThe tunnel may be open but the Pi controller is unavailable or locked. Keep servo power off and check the controller on the Pi.")
 PY
 fi
 cd "$ROOT"
-exec python3 files/iris_vision_commissioning.py "${mode[@]}" "$@"
+python3 files/iris_vision_commissioning.py "${mode[@]}" "$@"
