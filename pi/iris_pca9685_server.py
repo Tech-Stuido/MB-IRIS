@@ -281,8 +281,24 @@ def handle_command(command: dict[str, Any]) -> dict[str, Any]:
         return _handle_command(command)
 
 
+def gripper_ready() -> bool:
+    if not (HARDWARE_ENABLED and not STOP_LATCHED and not CALIBRATION_MODE
+            and not COORDINATED_MOTION_ENABLED
+            and os.environ.get("IRIS_GRIPPER_ONLY", "0") == "1"):
+        return False
+    try:
+        cfg = get_channel_config(0)
+        return (cfg.get("angle_min") == 0 and cfg.get("angle_max") == 90
+                and cfg.get("pulse_direction") in ("increasing", "decreasing"))
+    except (ValueError, PermissionError):
+        return False
+
+
+GRIPPER_LAST_TIME = 0.0
+GRIPPER_LAST_TARGET = None
+
 def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
-    global STOP_LATCHED
+    global STOP_LATCHED, GRIPPER_LAST_TIME, GRIPPER_LAST_TARGET
     action = str(command.get("command", "")).upper()
 
     if action == "PING":
@@ -295,6 +311,8 @@ def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
                 if isinstance(cfg, dict) and cfg.get("enabled") is True
             ],
             full_arm_ready=all_arm_channels_calibrated(),
+            gripper_only_ready=gripper_ready(),
+            gripper_last_target=GRIPPER_LAST_TARGET,
             calibration_mode=CALIBRATION_MODE,
             calibration_channel=CALIBRATION_CHANNEL,
             calibration_reference_us=1550 if CALIBRATION_CHANNEL == 1 else 1500,
@@ -314,6 +332,21 @@ def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
             stop_latched=True,
             message="Last PWM setpoints are held. Commands are blocked until the Pi controller process is restarted.",
         )
+
+    if action == "GRIPPER_ENDPOINT":
+        if not gripper_ready():
+            raise PermissionError("Gripper-only mode requires verified mechanical endpoints and explicit startup authorization.")
+        angle = command.get("angle")
+        if type(angle) is not int or angle not in (0, 90):
+            raise ValueError("Gripper accepts exactly 0 or 90 degrees.")
+        if time.monotonic() - GRIPPER_LAST_TIME < 2:
+            raise ValueError("Gripper rate limit.")
+        if angle == GRIPPER_LAST_TARGET:
+            return response("unchanged", channel=0, angle=angle)
+        result = set_angle(0, angle)
+        GRIPPER_LAST_TIME = time.monotonic()
+        GRIPPER_LAST_TARGET = angle
+        return result
 
     if action == "SET_ANGLE":
         if HARDWARE_ENABLED and not COORDINATED_MOTION_ENABLED:
