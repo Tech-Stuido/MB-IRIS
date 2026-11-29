@@ -60,8 +60,9 @@ if ! "$PYTHON" -c 'import cv2' >/dev/null 2>&1; then
     echo "OpenCV missing. Install with: sudo apt install python3-opencv" >&2
     exit 1
 fi
-# Own only the SSH connection we create; never kill an existing tunnel.
+# One managed SSH connection for remote startup and forwarding.
 CONTROL_DIR=""
+PI_TARGET="${IRIS_PI_SSH:-genos@192.168.1.196}"
 cleanup() {
     if [[ -n "$CONTROL_DIR" ]]; then
         ssh -S "$CONTROL_DIR/socket" -O exit "$PI_TARGET" >/dev/null 2>&1 || true
@@ -69,25 +70,51 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
-PI_TARGET="${IRIS_PI_SSH:-genos@192.168.1.196}"
 if (( ${#mode[@]} )); then
-    if ! python3 - <<'PY'
-import socket
-try:
-    with socket.create_connection(("127.0.0.1",8766),timeout=2):
-        pass
-except OSError:
-    raise SystemExit(1)
-PY
-    then
-        echo "Opening SSH tunnel to $PI_TARGET (Pi password may be required)."
-        CONTROL_DIR="$(mktemp -d /tmp/iris-ssh.XXXXXXXX)"
-        if ! ssh -fN -M -S "$CONTROL_DIR/socket" -o ExitOnForwardFailure=yes \
-            -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
-            -o ConnectTimeout=10 -L 127.0.0.1:8766:127.0.0.1:8766 "$PI_TARGET"; then
+    echo "Connecting to Raspberry Pi (password may be required once)."
+    CONTROL_DIR="$(mktemp -d /tmp/iris-ssh.XXXXXXXX)"
+    # Reuse an existing local forward if present, without terminating it.
+    FORWARD=()
+    if ! "$PYTHON" -c 'import socket; s=socket.create_connection(("127.0.0.1",8766),2); s.close()' 2>/dev/null; then
+        FORWARD=(-L 127.0.0.1:8766:127.0.0.1:8766)
+    fi
+    if ssh -fN -M -S "$CONTROL_DIR/socket" -o ExitOnForwardFailure=yes \
+        -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ConnectTimeout=10 \
+        "${FORWARD[@]}" "$PI_TARGET"; then
+        echo "Checking Pi controller. Keep external servo power OFF during startup."
+        if ! ssh -S "$CONTROL_DIR/socket" "$PI_TARGET" 'bash -s' <<'REMOTE'
+set -eu
+cd "$HOME/MB-IRIS"
+if ss -H -ltn "sport = :8766" | grep -q .; then
+    echo "Existing Pi controller retained; no automatic STOP reset."
+    exit 0
+fi
+git pull --ff-only origin feature/safe-hardware-foundation
+if [ ! -x .venv/bin/python ]; then
+    echo "Pi virtual environment missing." >&2
+    exit 1
+fi
+mkdir -p "$HOME/.local/state/mb-iris"
+# Start only when port is unused. No automatic servo movement or STOP reset.
+nohup env IRIS_ENABLE_HARDWARE=1 IRIS_CALIBRATION_MODE=1 IRIS_CALIBRATION_CHANNEL=2 IRIS_ALLOW_COORDINATED_MOTION=0 \
+    .venv/bin/python pi/iris_pca9685_server.py >"$HOME/.local/state/mb-iris/controller.log" 2>&1 </dev/null &
+for n in 1 2 3 4 5; do
+    sleep 1
+    if ss -H -ltn "sport = :8766" | grep -q .; then
+        echo "Pi controller started."
+        exit 0
+    fi
+done
+tail -n 15 "$HOME/.local/state/mb-iris/controller.log"
+exit 1
+REMOTE
+        then
+            echo "Pi startup failed; see output above."
             if ! $web_mode; then exit 1; fi
-            echo "SSH unavailable; starting website in vision-only mode."
         fi
+    else
+        echo "SSH unavailable."
+        if ! $web_mode; then exit 1; fi
     fi
     echo "Checking Raspberry Pi controller..."
     # Read-only preflight; does not command physical movement.
