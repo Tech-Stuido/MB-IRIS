@@ -9,7 +9,7 @@ runs vision, AI, and IK; the Pi remains the PCA9685 hardware controller.
 - `files/test_iris_bluetooth.py` sends a PING only; it never sends a movement command.
 - The matching Pi RFCOMM server and paired-device allow-list must be installed
   before this test can connect.
-- The main vision bridge is not switched to Bluetooth until the PING test passes.
+- `files/iris_bridge.py` now defaults to Bluetooth RFCOMM (`IRIS_TRANSPORT=bluetooth`).
 - No shared `IRIS_TOKEN` is used by this Bluetooth client. Pair the two devices
   in BlueZ first; the Pi server will additionally allow only the configured
   Dell Bluetooth MAC address.
@@ -50,7 +50,7 @@ as its only allowed Bluetooth peer using `IRIS_ALLOWED_DELL_BT_MAC`.
 
 ## Safe connection test
 
-After following `PI_BLUETOOTH_SETUP.md` on the Pi and starting its RFCOMM server:
+After following `PI_BLUETOOTH_SETUP.md` on the Pi and starting its RFCOMM server, first run the PING test below:
 
 ```bash
 cd ~/MB-IRIS
@@ -69,3 +69,17 @@ substitute for mechanical calibration or the Pi command safety gates. Keep
 all servo channels disabled and hardware output off while testing. The Pi TCP
 controller is loopback-only, and the local calibration page needs no token.
 The Dell client supports `IRIS_BT_CHANNEL` (default 1).
+
+
+## Start the full Dell vision bridge
+
+After the PING-only test succeeds, configure the bridge to use the Pi's Bluetooth MAC address:
+
+```bash
+cd ~/MB-IRIS
+export IRIS_TRANSPORT=bluetooth
+export IRIS_BT_PI_MAC="AA:BB:CC:DD:EE:FF"
+python3 files/iris_bridge.py
+```
+
+Replace the example MAC with the Pi's Bluetooth address. The bridge now defaults to Bluetooth; no `IRIS_TOKEN` is needed. The bridge can calculate IK and vision targets, but the Pi will reject physical servo movement unless its calibration and hardware gates permit it.
