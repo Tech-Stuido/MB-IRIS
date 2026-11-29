@@ -18,12 +18,8 @@ HOST = "127.0.0.1"  # Deliberately not exposed to the LAN.
 PORT = int(os.environ.get("IRIS_CALIBRATION_UI_PORT", "8767"))
 CONTROLLER_HOST = "127.0.0.1"
 CONTROLLER_PORT = int(os.environ.get("IRIS_PI_PORT", "8766"))
-TOKEN = os.environ.get("IRIS_TOKEN", "")
 CONFIG_PATH = Path(__file__).with_name("servo_calibration.json")
 CHANNEL = 2
-
-if not TOKEN:
-    raise RuntimeError("IRIS_TOKEN is required; use the same token configured for the Pi controller.")
 
 with CONFIG_PATH.open("r", encoding="utf-8") as f:
     CONFIG = json.load(f)
@@ -35,7 +31,7 @@ if CH2.get("name") != "wrist_pitch_mg90s" or not 400 <= JOG_MIN < 1500 < JOG_MAX
 
 
 def controller_request(command: dict[str, Any]) -> dict[str, Any]:
-    payload = {**command, "token": TOKEN}
+    payload = command
     with socket.create_connection((CONTROLLER_HOST, CONTROLLER_PORT), timeout=2.5) as sock:
         stream = sock.makefile("rwb")
         stream.write((json.dumps(payload) + "\n").encode("utf-8"))
