@@ -14,7 +14,6 @@ This is a prototype controller, not a safety-rated emergency stop.
 
 from __future__ import annotations
 
-import hmac
 import json
 import math
 import os
@@ -26,18 +25,13 @@ import board
 import busio
 from adafruit_pca9685 import PCA9685
 
-HOST = os.environ.get("IRIS_BIND_HOST", "0.0.0.0")
+HOST = "127.0.0.1"
 PORT = int(os.environ.get("IRIS_PI_PORT", "8766"))
-ALLOWED_PC_IP = os.environ.get("IRIS_ALLOWED_PC_IP", "192.168.1.213")
-TOKEN = os.environ.get("IRIS_TOKEN", "")
 HARDWARE_ENABLED = os.environ.get("IRIS_ENABLE_HARDWARE", "0") == "1"
 CALIBRATION_MODE = os.environ.get("IRIS_CALIBRATION_MODE", "0") == "1"
 COORDINATED_MOTION_ENABLED = os.environ.get("IRIS_ALLOW_COORDINATED_MOTION", "0") == "1"
 CONFIG_PATH = Path(__file__).with_name("servo_calibration.json")
 MAX_LINE_BYTES = 4096
-
-if not TOKEN:
-    raise RuntimeError("IRIS_TOKEN is required. Set the same secret on the Dell and Pi.")
 
 with CONFIG_PATH.open("r", encoding="utf-8") as config_file:
     CONFIG = json.load(config_file)
@@ -330,8 +324,8 @@ def handle_command(command: dict[str, Any]) -> dict[str, Any]:
 class IRISRequestHandler(socketserver.StreamRequestHandler):
     def handle(self) -> None:
         client_ip = self.client_address[0]
-        if client_ip not in {ALLOWED_PC_IP, "127.0.0.1", "::1"}:
-            self.wfile.write((json.dumps(response("rejected", error="Client IP not allowed")) + "\n").encode())
+        if client_ip not in {"127.0.0.1", "::1"}:
+            self.wfile.write((json.dumps(response("rejected", error="Local Pi connections only; use Bluetooth RFCOMM remotely")) + "\n").encode())
             return
 
         for raw_line in self.rfile:
@@ -340,11 +334,7 @@ class IRISRequestHandler(socketserver.StreamRequestHandler):
                 return
             try:
                 request = json.loads(raw_line.decode("utf-8"))
-                supplied_token = str(request.pop("token", ""))
-                if not hmac.compare_digest(supplied_token, TOKEN):
-                    result = response("rejected", error="Invalid token")
-                else:
-                    result = handle_command(request)
+                result = handle_command(request)
             except Exception as exc:
                 result = response("rejected", error=str(exc))
             self.wfile.write((json.dumps(result) + "\n").encode())
@@ -358,7 +348,7 @@ class ThreadedTCPServer(socketserver.ThreadingTCPServer):
 
 if __name__ == "__main__":
     print(f"IRIS Pi controller listening on {HOST}:{PORT}")
-    print(f"Only PC {ALLOWED_PC_IP} is allowed to connect.")
+    print("TCP endpoint is loopback-only; remote Dell commands use Bluetooth RFCOMM.")
     try:
         with ThreadedTCPServer((HOST, PORT), IRISRequestHandler) as server:
             server.serve_forever()
