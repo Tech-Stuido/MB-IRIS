@@ -20,7 +20,7 @@ export IRIS_CALIBRATION_MODE=1
 python3 pi/iris_pca9685_server.py
 ```
 
-Keep that terminal running. In a second Pi terminal, use the same token and start the local page:
+Keep that terminal running. In a second Pi terminal, start the local page (no token is needed):
 
 ```bash
 python3 pi/iris_calibration_server.py
