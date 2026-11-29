@@ -33,16 +33,17 @@ async function ask(message,observeOnly=false){
  const deadline=Date.now()+90000;
  busy=true;clearPlan();buttons();
  $("result").textContent="IRIS is analyzing the camera image…";
- let executionStarted=false, steps=0, records=[];
+ let executionStarted=false, steps=0, records=[], feedbackNote="";
  const stillAuthorized=()=>authorized&&stream&&$("arm").checked&&ready()&&controller.calibration_channel===activeChannel&&!latched&&!uncertain&&!stopPending&&Date.now()<deadline;
  try{
   const maxSteps=guided?1:6;
   for(let i=0;i<maxSteps;i++){
    if(i>0&&!stillAuthorized())break;
    const task=i===0?message:("Original task: "+message.slice(0,180)+"; acknowledged steps: "+records.join(", ")+"; choose next required step or hold if done/unsafe.").slice(0,300);
-   const d=await post("/commission/plan",{message:task,camera_consent:true,jpeg:jpeg(),observe_only:!stillAuthorized()});
+   const before=jpeg();
+   const d=await post("/commission/plan",{message:task,camera_consent:true,jpeg:before,observe_only:!stillAuthorized()});
    if(latched||stopPending)break;
-   $("result").textContent=d.observation+(d.movement_error?"\n"+d.movement_error:"")+"\nAcknowledged steps: "+steps;
+   $("result").textContent=d.observation+(d.movement_error?"\n"+d.movement_error:"")+"\nAcknowledged steps: "+steps+(feedbackNote?"\n"+feedbackNote:"");
    if(!d.approval||!stillAuthorized())break;
    executionStarted=true;
    const ack=await post("/commission/move",{approval:d.approval,confirm:true});
@@ -54,6 +55,13 @@ async function ask(message,observeOnly=false){
    if(!stillAuthorized())break;
    await status();
    if(!stillAuthorized())break;
+   try {
+    const f=await post("/commission/feedback",{before,after:jpeg()});
+    feedbackNote=f.valid?("Image feature displacement (90th percentile): "+f.p90_local_displacement_px+" px; not a measured joint angle."):"Visual measurement unavailable: "+f.reason;
+    log(feedbackNote);
+    if(!f.valid)break;
+   }catch(e){feedbackNote="Visual feedback failed: "+e.message;break;}
+   if(!stillAuthorized())break;
   }
   if(steps&&stream&&!latched&&!stopPending){
    try{
@@ -61,6 +69,7 @@ async function ask(message,observeOnly=false){
     if(!latched&&!stopPending)$("result").textContent+="\n\nFinal camera check: "+after.observation+"\nAcknowledged PWM steps: "+steps+". Physical position is not independently measured.";
    }catch(e){if(!latched)$("result").textContent+="\nCamera check unavailable: "+e.message;}
   }
+  if(!latched&&!stopPending&&feedbackNote)$("result").textContent+="\n"+feedbackNote;
   if(!latched&&!stopPending&&steps===0)$("result").textContent+="\nNo movement executed.";
   if(!latched&&!stopPending&&steps===maxSteps)$("result").textContent+="\nTask step limit reached; no further motion.";
  }catch(e){if(executionStarted){uncertain=true;$("arm").checked=false;}if(!latched)$("result").textContent=e.message+(uncertain?" — cut servo power and inspect before proceeding.":"");log("Task failed: "+e.message);}
