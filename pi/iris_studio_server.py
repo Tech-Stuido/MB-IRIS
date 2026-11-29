@@ -67,8 +67,8 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             pulse = data["pulse_us"]
             channel = data["channel"]
-            if type(channel) is not int or channel not in (2, 3) or type(pulse) is not int or not 1475 <= pulse <= 1525 or (pulse-1475)%5:
-                raise ValueError("Only CH2/CH3 and 1475–1525 us in 5 us steps are supported.")
+            if type(channel) is not int or channel not in (0, 1, 2, 3) or type(pulse) is not int or not (1525 if channel == 1 else 1475) <= pulse <= (1575 if channel == 1 else 1525) or pulse%5:
+                raise ValueError("Only selected CH0–CH3 reference ±25 us in 5 us steps is supported.")
             with LOCK:
                 status = request({"command": "PING"})
                 if not (status.get("hardware_enabled") is True and status.get("calibration_mode") is True and status.get("coordinated_motion_enabled") is False and status.get("stop_latched") is False and status.get("calibration_channel") == channel):
