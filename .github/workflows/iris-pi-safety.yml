@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/raspberry-pi-pca9685
+      - feature/safe-hardware-foundation
   pull_request:
     branches:
       - main
@@ -24,6 +25,9 @@ jobs:
           python -m py_compile \
             files/iris_bridge.py \
             files/iris_pi_client.py \
+            files/iris_bluetooth_client.py \
+            pi/iris_bluetooth_server.py \
+            pi/iris_calibration_server.py \
             pi/iris_pca9685_server.py \
             tests/test_pi_controller.py
       - name: Run mocked Pi safety tests

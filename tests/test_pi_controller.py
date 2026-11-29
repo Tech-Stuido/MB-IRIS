@@ -78,11 +78,19 @@ class PiControllerDryRunTests(unittest.TestCase):
         )
         self.assertEqual(
             controller.handle_command(
-                {"command": "SET_ANGLES", "angles": {"0": 45, "1": 90, "6": 120}}
+                {"command": "SET_ANGLES", "angles": {"0": 45, "1": 90, "6": 90}}
             )["status"],
             "dry_run",
         )
         self.assertEqual(FakePCA9685.instances, [])
+
+    def test_dry_run_rejects_out_of_range_angles(self):
+        controller = load_controller()
+        for angle in (-1, 91, 120, 180, float("nan"), float("inf")):
+            with self.subTest(angle=angle), self.assertRaises(ValueError):
+                controller.handle_command({"command": "SET_ANGLE", "channel": 2, "angle": angle})
+            with self.subTest(angle=angle), self.assertRaises(ValueError):
+                controller.handle_command({"command": "SET_ANGLES", "angles": {"2": angle}})
 
     def test_dry_run_cannot_use_calibration_jog(self):
         controller = load_controller()
@@ -106,11 +114,11 @@ class PiControllerHardwareGateTests(unittest.TestCase):
         controller = load_controller(hardware="1", calibration="1")
         pca = FakePCA9685.instances[0]
         result = controller.handle_command(
-            {"command": "CALIBRATION_JOG", "channel": 1, "pulse_us": 1550}
+            {"command": "CALIBRATION_JOG", "channel": 2, "pulse_us": 1500}
         )
         self.assertEqual(result["status"], "calibration_jogged")
         self.assertTrue(result["hardware_moved"])
-        self.assertNotEqual(pca.channels[1].duty_cycle, 0)
+        self.assertNotEqual(pca.channels[2].duty_cycle, 0)
         self.assertEqual(
             sum(ch.duty_cycle != 0 for ch in pca.channels),
             1,
@@ -118,12 +126,22 @@ class PiControllerHardwareGateTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             controller.handle_command(
-                {"command": "CALIBRATION_JOG", "channel": 1, "pulse_us": 1576}
+                {"command": "CALIBRATION_JOG", "channel": 2, "pulse_us": 1526}
             )
         with self.assertRaises(ValueError):
             controller.handle_command(
                 {"command": "CALIBRATION_JOG", "channel": 7, "pulse_us": 1500}
             )
+
+    def test_ch2_calibration_rejects_other_channels_and_off_grid_pulses(self):
+        controller = load_controller(hardware="1", calibration="1")
+        for channel in (0, 1, 3, 4, 5, 6):
+            with self.assertRaises(ValueError):
+                controller.handle_command({"command": "CALIBRATION_JOG", "channel": channel, "pulse_us": 1500})
+        for pulse in (1474, 1499, 1526):
+            with self.assertRaises(ValueError):
+                controller.handle_command({"command": "CALIBRATION_JOG", "channel": 2, "pulse_us": pulse})
+        self.assertTrue(all(ch.duty_cycle == 0 for ch in FakePCA9685.instances[0].channels))
 
     def test_coordinated_motion_is_locked_even_when_hardware_is_on(self):
         controller = load_controller(hardware="1", calibration="1")
@@ -139,13 +157,13 @@ class PiControllerHardwareGateTests(unittest.TestCase):
             item["enabled"] = True
             item["calibration_verified"] = True
             item["angle_min"] = 0
-            item["angle_max"] = 180
+            item["angle_max"] = 90
             item["pulse_min_us"] = 1000
             item["pulse_max_us"] = 2000
         with self.assertRaises(ValueError):
             controller.handle_command({
                 "command": "SET_ANGLES",
-                "angles": {"0": 45, "1": 90, "2": 181},
+                "angles": {"0": 45, "1": 90, "2": 91},
             })
         self.assertTrue(all(channel.duty_cycle == 0 for channel in pca.channels))
         result = controller.handle_command({
@@ -190,7 +208,7 @@ class PiControllerHardwareGateTests(unittest.TestCase):
                 "enabled": True,
                 "calibration_verified": True,
                 "angle_min": 0,
-                "angle_max": 180,
+                "angle_max": 90,
                 "pulse_min_us": 1000,
                 "pulse_max_us": 2000,
             })
@@ -206,7 +224,7 @@ class PiControllerHardwareGateTests(unittest.TestCase):
         controller.handle_command({"command": "STOP"})
         with self.assertRaises(PermissionError):
             controller.handle_command(
-                {"command": "CALIBRATION_JOG", "channel": 0, "pulse_us": 1500}
+                {"command": "CALIBRATION_JOG", "channel": 2, "pulse_us": 1500}
             )
 
 
