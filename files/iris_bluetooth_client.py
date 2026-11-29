@@ -67,7 +67,8 @@ class BluetoothServoClient:
         payload = {"command": action, **values}
         encoded = (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
         with self._lock:
-            for attempt in range(2):
+            attempts = 2 if action == "PING" else 1
+            for attempt in range(attempts):
                 try:
                     self._connect_unlocked()
                     assert self._socket is not None and self._reader is not None
@@ -81,8 +82,8 @@ class BluetoothServoClient:
                     return result
                 except (OSError, ValueError, json.JSONDecodeError) as exc:
                     self._close_unlocked()
-                    if attempt == 1:
-                        return {"status": "error", "hardware_moved": False, "error": str(exc)}
+                    if attempt == attempts - 1:
+                        return {"status": "error", "hardware_moved": None, "execution_unknown": action != "PING", "error": str(exc)}
         return {"status": "error", "hardware_moved": False, "error": "Bluetooth connection failed."}
 
     def ping(self) -> dict[str, Any]:
