@@ -14,7 +14,25 @@ import os
 import socket
 import threading
 
-import iris_pca9685_server as controller
+CONTROLLER_PORT = int(os.environ.get("IRIS_PI_PORT", "8766"))
+# Remote transport is read-only during initial communication validation.
+REMOTE_COMMANDS = {"PING", "STOP"}
+
+def forward(request: dict) -> dict:
+    if request.get("command") not in REMOTE_COMMANDS:
+        return {"status": "rejected", "error": "Remote motion is locked during commissioning."}
+    with socket.create_connection(("127.0.0.1", CONTROLLER_PORT), timeout=2.5) as conn:
+        with conn.makefile("rwb") as stream:
+            stream.write((json.dumps(request) + "\n").encode())
+            stream.flush()
+            raw = stream.readline(4097)
+            if not raw or len(raw) > 4096 or not raw.endswith(b"\n"):
+                raise ConnectionError("Invalid controller response")
+            return json.loads(raw)
+
+def rejected(message):
+    return {"status": "rejected", "error": message, "hardware_moved": None}
+
 
 RFCOMM_CHANNEL = int(os.environ.get("IRIS_BT_CHANNEL", "1"))
 ALLOWED_DELL_MAC = os.environ.get("IRIS_ALLOWED_DELL_BT_MAC", "").strip().upper()
@@ -37,15 +55,15 @@ def serve_client(client: socket.socket, peer: str) -> None:
                 if not raw:
                     break
                 if len(raw) > MAX_LINE_BYTES or not raw.endswith(b"\n"):
-                    send_result(stream, controller.response("rejected", error="Request too large or missing newline"))
+                    send_result(stream, rejected("Request too large or missing newline"))
                     break
                 try:
                     request = json.loads(raw.decode("utf-8"))
                     if not isinstance(request, dict):
                         raise ValueError("Request must be a JSON object.")
-                    result = controller.handle_command(request)
+                    result = forward(request)
                 except Exception as exc:
-                    result = controller.response("rejected", error=str(exc))
+                    result = rejected(str(exc))
                 send_result(stream, result)
     except (OSError, ConnectionError) as exc:
         print(f"Bluetooth client {peer} disconnected: {exc}")
@@ -74,7 +92,7 @@ def main() -> int:
     listener.listen(2)
     print(f"MB IRIS Bluetooth RFCOMM server listening on channel {RFCOMM_CHANNEL}")
     print(f"Only paired/allowed Dell MAC {ALLOWED_DELL_MAC} will be accepted.")
-    print("Hardware output:", "ENABLED" if controller.HARDWARE_ENABLED else "DRY-RUN (OFF)")
+    print("Commissioning gateway: PING and STOP only; no direct I2C access.")
     try:
         while True:
             client, peer_info = listener.accept()
@@ -92,8 +110,7 @@ def main() -> int:
         print("\nMB IRIS Bluetooth server stopping.")
     finally:
         listener.close()
-        if controller.pca is not None:
-            controller.pca.deinit()
+
     return 0
 
 
