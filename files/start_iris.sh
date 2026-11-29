@@ -62,8 +62,13 @@ if ! "$PYTHON" -c 'import cv2' >/dev/null 2>&1; then
 fi
 # One managed SSH connection for remote startup and forwarding.
 CONTROL_DIR=""
+WATCH_PID=""
 PI_TARGET="${IRIS_PI_SSH:-genos@192.168.1.196}"
 cleanup() {
+    if [[ -n "$WATCH_PID" ]]; then
+        kill "$WATCH_PID" 2>/dev/null || true
+        wait "$WATCH_PID" 2>/dev/null || true
+    fi
     if [[ -n "$CONTROL_DIR" ]]; then
         ssh -S "$CONTROL_DIR/socket" -O exit "$PI_TARGET" >/dev/null 2>&1 || true
         rm -rf -- "$CONTROL_DIR"
@@ -143,6 +148,21 @@ PY
 fi
 cd "$ROOT"
 if $web_mode; then
+    if [[ -n "$CONTROL_DIR" ]] && (( ${#FORWARD[@]} > 0 )); then
+        # Reconnect the owned SSH tunnel only, never restart the controller or replay motion.
+        (
+            while sleep 5; do
+                if ! ssh -S "$CONTROL_DIR/socket" -O check "$PI_TARGET" >/dev/null 2>&1; then
+                    echo "SSH tunnel lost; attempting key-based reconnect." >&2
+                    ssh -fN -M -S "$CONTROL_DIR/socket" -o BatchMode=yes \
+                        -o ExitOnForwardFailure=yes -o ServerAliveInterval=10 \
+                        -o ServerAliveCountMax=3 -o ConnectTimeout=5 \
+                        -L 127.0.0.1:8766:127.0.0.1:8766 "$PI_TARGET" </dev/null || true
+                fi
+            done
+        ) &
+        WATCH_PID=$!
+    fi
     export IRIS_TRANSPORT=ssh IRIS_ALLOW_AUTONOMOUS_MOTION=0 IRIS_ALLOW_PRESET_MOTIONS=0
     echo "Open http://127.0.0.1:8765 in your Dell browser."
     "$PYTHON" files/iris_bridge.py
