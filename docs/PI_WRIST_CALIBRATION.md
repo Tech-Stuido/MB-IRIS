@@ -15,7 +15,6 @@ The calibration page binds to `127.0.0.1:8767` only. Open it in a browser runnin
 From the MB-IRIS repository folder, open a terminal and start the controller:
 
 ```bash
-export IRIS_TOKEN="use-the-same-long-random-secret-for-both-processes"
 export IRIS_ENABLE_HARDWARE=1
 export IRIS_CALIBRATION_MODE=1
 python3 pi/iris_pca9685_server.py
@@ -24,7 +23,6 @@ python3 pi/iris_pca9685_server.py
 Keep that terminal running. In a second Pi terminal, use the same token and start the local page:
 
 ```bash
-export IRIS_TOKEN="use-the-same-long-random-secret-for-both-processes"
 python3 pi/iris_calibration_server.py
 ```
 
