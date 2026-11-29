@@ -8,7 +8,7 @@
 <section class="card wide"><h2>System overview</h2><div class="statusgrid"><div><small>AI configuration</small><strong id="ai">Checking…</strong></div><div><small>Raspberry Pi</small><strong id="pi">Checking…</strong></div><div><small>Active joint</small><strong id="joint">—</strong></div><div><small>Last PWM command</small><strong id="pulse">—</strong></div></div><p id="system" role="status">Connecting to IRIS…</p></section>
 <section class="card"><h2>Robot vision</h2><video id="camera" autoplay muted playsinline></video><div class="row" style="margin-top:12px"><button class="primary" id="enable">Enable camera</button><button id="disable" disabled>Turn off camera</button></div><p id="cameraStatus">Camera is off. Images are sent to Google Gemini only when you ask IRIS a question or request a visual check.</p></section>
 <section class="card"><h2>Talk to IRIS</h2><p>Give IRIS one task. It will plan, execute and inspect each permitted step automatically.</p><div class="row"><button class="example" data-task="What can you see?">Describe scene</button><button class="example" data-task="Identify the robot arm and visible objects.">Identify objects</button></div><form id="form"><label for="task">Your instruction</label><input id="task" type="text" maxlength="300" required placeholder="What can you see?"><div class="row" style="margin-top:12px"><button class="primary" id="ask" disabled>Send to IRIS</button><button type="button" class="danger" id="stop" disabled>STOP robot</button></div></form><label class="notice"><input type="checkbox" id="arm"> START AI — Authorize bounded automatic calibration tasks for this session. I confirm the selected servo is isolated and unloaded, the workspace is clear, and the physical power cutoff is accessible.</label><p class="notice">STOP holds the last PWM target. Use the physical power cutoff in an emergency.</p><h2>IRIS response</h2><div class="result" id="result" aria-live="polite">Enable the camera to begin.</div><div class="row" style="margin-top:12px"><button id="check" disabled>Observe result</button></div></section>
-<section class="card wide"><h2>Object-triggered claw</h2><p>IRIS watches for a rigid test object approaching the claw. Open = 90°, close = 0°, otherwise hold. No other joint moves. Keep people, fingers, pets and loose wires out of the test area; use a hands-free fixture.</p><p id="clawReady" role="status">Checking gripper calibration…</p><div class="row"><button id="clawStart" class="primary" disabled>START claw AI</button><button id="clawStop" class="danger" disabled>STOP claw AI</button></div><div id="clawResult" class="result" style="margin-top:12px" aria-live="polite">Camera required.</div></section><section class="card wide"><h2>Guided arm commissioning</h2><p id="guide">Connect the Pi to begin. This procedure tests only the selected isolated joint; it does not establish mechanical endpoints.</p><div class="row"><button id="guided" class="primary" disabled>Let IRIS test the selected joint</button><button id="verified" disabled>I observed physical movement</button></div><div id="jointProgress" class="result" style="margin-top:12px"></div></section><section class="card wide"><h2>Activity</h2><ul class="history" id="history"><li>No commands yet.</li></ul><p><a href="/legacy">Previous 3D interface (legacy)</a> · <a href="/calibration">Calibration tools</a></p></section>
+<section class="card wide"><h2>Object-triggered claw</h2><p>IRIS samples the camera every 2 seconds when analysis is idle and watches for a rigid test object approaching the claw. Open = 90°, close = 0°, otherwise hold. No other joint moves. Keep people, fingers, pets and loose wires out of the test area; use a hands-free fixture.</p><p id="clawReady" role="status">Checking gripper calibration…</p><div class="row"><button id="clawStart" class="primary" disabled>START claw AI</button><button id="clawStop" class="danger" disabled>STOP claw AI</button></div><div id="clawResult" class="result" style="margin-top:12px" aria-live="polite">Camera required.</div></section><section class="card wide"><h2>Guided arm commissioning</h2><p id="guide">Connect the Pi to begin. This procedure tests only the selected isolated joint; it does not establish mechanical endpoints.</p><div class="row"><button id="guided" class="primary" disabled>Let IRIS test the selected joint</button><button id="verified" disabled>I observed physical movement</button></div><div id="jointProgress" class="result" style="margin-top:12px"></div></section><section class="card wide"><h2>Activity</h2><ul class="history" id="history"><li>No commands yet.</li></ul><p><a href="/legacy">Previous 3D interface (legacy)</a> · <a href="/calibration">Calibration tools</a></p></section>
 </main><script>
 "use strict";
 const $=id=>document.getElementById(id);
@@ -108,11 +108,13 @@ $("clawStart").onclick=async()=>{
  let executed=0;
  const alive=()=>clawActive&&epoch===clawEpoch&&stream&&!latched&&!uncertain&&!stopPending&&Date.now()<deadline&&(!motion||clawReady());
  try{
+  let previous=jpeg(), capturedAt=performance.now();
   while(alive()){
-   const before=jpeg();
-   await new Promise(r=>setTimeout(r,650));
+   await new Promise(r=>setTimeout(r,Math.max(0,2000-(performance.now()-capturedAt))));
    if(!alive())break;
-   const d=await post("/commission/claw-plan",{before,after:jpeg(),camera_consent:true,authorized:motion});
+   const current=jpeg(), before=previous;
+   previous=current;capturedAt=performance.now();
+   const d=await post("/commission/claw-plan",{before,after:current,camera_consent:true,authorized:motion});
    if(!alive())break;
    const label=d.action==="open"?"OPEN 90°":d.action==="close"?"CLOSE 0°":"HOLD";
    $("clawResult").textContent=(motion?"AI decision: ":"PREVIEW only: ")+label+"\n"+d.observation+(d.reason?"\n"+d.reason:"");
@@ -128,7 +130,6 @@ $("clawStart").onclick=async()=>{
      if(ack.angle===0||executed>=2)break;
     }else if(ack.status!=="held"&&ack.status!=="unchanged"){uncertain=true;throw Error("Gripper movement not acknowledged.");}
    }
-   await new Promise(r=>setTimeout(r,2100));
   }
  }catch(e){if(epoch===clawEpoch)$("clawResult").textContent=e.message+(uncertain?" — cut servo power and inspect.":"");}
  finally{if(epoch===clawEpoch){clawActive=false;$("clawResult").textContent+="\nMonitoring ended. No automatic restart.";buttons();}}
