@@ -7,6 +7,7 @@ checks the paired Dell MAC address against its allow-list.
 from __future__ import annotations
 
 import json
+import os
 import socket
 import threading
 from typing import Any
@@ -15,11 +16,11 @@ from typing import Any
 class BluetoothServoClient:
     """JSON-lines client over a paired Bluetooth Classic RFCOMM connection."""
 
-    def __init__(self, address: str, channel: int = 1, timeout: float = 2.0):
+    def __init__(self, address: str, channel: int | None = None, timeout: float = 2.0):
         if not address or address.upper() in {"00:00:00:00:00:00", "ANY"}:
             raise ValueError("Set IRIS_BT_PI_MAC to the Raspberry Pi Bluetooth MAC address.")
         self.address = address.upper()
-        self.channel = int(channel)
+        self.channel = int(channel if channel is not None else os.environ.get('IRIS_BT_CHANNEL', '1'))
         self.timeout = float(timeout)
         self._socket: socket.socket | None = None
         self._reader: Any = None
