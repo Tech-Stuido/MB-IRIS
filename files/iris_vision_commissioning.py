@@ -35,7 +35,7 @@ def observe(frame, task, status):
         raise ValueError("Invalid model name.")
     prompt = (
         "You are IRIS observing a supervised robot calibration bench. Describe "
-        "visible objects and arm configuration. Do not invent physical positions. "
+        "visible objects and arm configuration. Always respond in English, even if the user speaks another language. Do not invent physical positions. "
         "For safety choose hold unless the operator explicitly asks for a named "
         "joint pulse increase/decrease/reference, the relevant servo is visibly "
         "identifiable and unobstructed, and controller status authorizes that "
