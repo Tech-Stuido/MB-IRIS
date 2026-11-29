@@ -3324,8 +3324,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
 
         # ─── Serve HTML visualizer ───
-        if parsed.path == "/" or parsed.path == "/index.html":
-            html_path = os.path.join(SCRIPT_DIR, "iris_visualizer.html")
+        if parsed.path in ("/", "/index.html", "/legacy"):
+            html_path = os.path.join(SCRIPT_DIR, "iris_visualizer_legacy.html" if parsed.path == "/legacy" else "iris_visualizer.html")
             if os.path.exists(html_path):
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html")
@@ -3371,6 +3371,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urlparse(self.path)
         length = int(self.headers.get("Content-Length", 0))
+        if not 0 <= length <= 750000:
+            self.respond_json({"error":"Request too large"},413)
+            return
         body = self.rfile.read(length).decode()
 
         if parsed.path in ("/commission/plan", "/commission/move", "/commission/stop"):
@@ -3400,11 +3403,15 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         if not 100 <= len(frame) <= 500000 or not frame.startswith(b"\xff\xd8"):
                             raise ValueError("Invalid camera JPEG.")
                         result = observe(frame, task, status)
-                        if result["action"] == "hold" or not status:
+                        if result["action"] == "hold" or not status or data.get("observe_only") is True:
                             result["action"] = "hold"
                             self.respond_json(result)
                             return
-                        command = target_for({k:result[k] for k in ("joint","action")},status)
+                        try:
+                            command = target_for({k:result[k] for k in ("joint","action")},status)
+                        except ValueError as exc:
+                            self.respond_json({**result,"action":"hold","movement_error":str(exc)})
+                            return
                         nonce = secrets.token_urlsafe(24)
                         COMMISSION_PENDING[nonce] = (time.monotonic()+20,status,command)
                         self.respond_json({**result,"command":command,"approval":nonce})
@@ -3985,7 +3992,7 @@ The points are in [y, x] format normalized to 0-1000."""
                             failed_motion_count = 0
 
                         if object_missing_count >= 2:
-                            summary = "Mă opresc: nu mai detectez obiectul cerut, deci probabil a fost luat/mutat sau nu mai este în cadru."
+                            summary = "Stopping: the requested object is no longer detected; it may have moved or left the frame."
                             robotics_status[0] = "idle"
                             robotics_status[1] = "object missing"
                             send_sse("done", {"summary": summary, "actions": actions_log, "stopped": True, "reason": "object_missing"})
@@ -3993,7 +4000,7 @@ The points are in [y, x] format normalized to 0-1000."""
                             return
 
                         if failed_motion_count >= 3:
-                            summary = "Mă opresc: mișcările cerute nu sunt rezolvate stabil de IK în poziția asta."
+                            summary = "Stopping: inverse kinematics cannot reliably solve the requested motion in this position."
                             robotics_status[0] = "idle"
                             robotics_status[1] = "motion failed"
                             send_sse("done", {"summary": summary, "actions": actions_log, "stopped": True, "reason": "motion_failed"})
@@ -4011,7 +4018,7 @@ The points are in [y, x] format normalized to 0-1000."""
 
                 robotics_status[0] = "idle"
                 robotics_status[1] = "max turns"
-                send_sse("done", {"summary": "Mă opresc: am atins limita de pași pentru task-ul curent.", "actions": actions_log, "stopped": True, "reason": "max_turns"})
+                send_sse("done", {"summary": "Stopping: the current task has reached its step limit.", "actions": actions_log, "stopped": True, "reason": "max_turns"})
 
             except Exception as e:
                 print(f"  Robotics execute error: {e}")
