@@ -330,7 +330,7 @@ def handle_command(command: dict[str, Any]) -> dict[str, Any]:
 class IRISRequestHandler(socketserver.StreamRequestHandler):
     def handle(self) -> None:
         client_ip = self.client_address[0]
-        if client_ip != ALLOWED_PC_IP:
+        if client_ip not in {ALLOWED_PC_IP, "127.0.0.1", "::1"}:
             self.wfile.write((json.dumps(response("rejected", error="Client IP not allowed")) + "\n").encode())
             return
 
