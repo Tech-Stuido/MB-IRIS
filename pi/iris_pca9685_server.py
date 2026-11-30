@@ -284,8 +284,8 @@ def calibration_jog(channel: int, pulse_us: float) -> dict[str, Any]:
             raise ValueError("Start at the selected joint reference.")
         if LAST_JOG is not None and abs(pulse_us - LAST_JOG) > 5:
             raise ValueError("Only 5 us per command is allowed.")
-        if time.monotonic() - LAST_JOG_TIME < (0.12 if bench else 1):
-            raise ValueError("Wait at least 120 ms in CH2 bench mode, otherwise one second.")
+        if time.monotonic() - LAST_JOG_TIME < (0.04 if bench else 1):
+            raise ValueError("Wait at least 40 ms in CH2 bench mode, otherwise one second.")
     pca.channels[channel].duty_cycle = pulse_to_duty_cycle(pulse_us)
     LAST_JOG, LAST_JOG_TIME = pulse_us, time.monotonic()
     return response(
