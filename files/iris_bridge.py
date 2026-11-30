@@ -21,9 +21,14 @@ import base64
 from iris_bluetooth_client import BluetoothServoClient
 from iris_gemini_commissioning import controller_request, target_for
 from iris_vision_commissioning import observe
+from iris_visual_feedback import measure_motion
+from iris_gripper_vision import inspect_claw
+from iris_local_claw import inspect_local
 import secrets
 COMMISSION_LOCK = threading.Lock()
 COMMISSION_PENDING = {}
+CLAW_PENDING = {}
+CLAW_STOPPED = threading.Event()
 COMMISSION_TOKEN = secrets.token_urlsafe(32)
 
 # ─── CONFIG ───
@@ -3144,18 +3149,24 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 self.respond_json({"error": "Local only"}, 403)
                 return
             try:
-                self.respond_json({"controller": controller_request({"command":"PING"}), "token": COMMISSION_TOKEN})
+                controller = controller_request({"command":"PING"})
             except Exception:
-                self.respond_json({"error":"Pi controller unavailable"},503)
+                controller = None
+            self.respond_json({"controller": controller, "token": COMMISSION_TOKEN, "ai_configured": bool(GEMINI_API_KEY)})
             return
 
         if parsed.path == "/ping":
             pi_status = pi_client.ping() if pi_client is not None else None
+            if IRIS_TRANSPORT == "ssh":
+                try:
+                    pi_status = controller_request({"command":"PING"})
+                except Exception:
+                    pi_status = None
             self.respond_json({
                 "status": "ok",
                 "transport": IRIS_TRANSPORT,
                 "serial": ser is not None and ser.is_open,
-                "controller_connected": bool(pi_status and pi_status.get("status") == "ok") if IRIS_TRANSPORT == "bluetooth" else bool(ser and ser.is_open),
+                "controller_connected": bool(pi_status and pi_status.get("status") == "ok") if IRIS_TRANSPORT in ("bluetooth","ssh") else bool(ser and ser.is_open),
                 "controller": pi_status,
                 "ikpy": True,
                 "vision": vision_info.get("loaded", False)
@@ -3318,8 +3329,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
 
         # ─── Serve HTML visualizer ───
-        if parsed.path == "/" or parsed.path == "/index.html":
-            html_path = os.path.join(SCRIPT_DIR, "iris_visualizer.html")
+        if parsed.path in ("/", "/index.html", "/legacy"):
+            html_path = os.path.join(SCRIPT_DIR, "iris_visualizer_legacy.html" if parsed.path == "/legacy" else "iris_visualizer.html")
             if os.path.exists(html_path):
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html")
@@ -3365,9 +3376,12 @@ class BridgeHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urlparse(self.path)
         length = int(self.headers.get("Content-Length", 0))
+        if not 0 <= length <= 750000:
+            self.respond_json({"error":"Request too large"},413)
+            return
         body = self.rfile.read(length).decode()
 
-        if parsed.path in ("/commission/plan", "/commission/move", "/commission/stop"):
+        if parsed.path in ("/commission/plan", "/commission/move", "/commission/stop", "/commission/feedback", "/commission/claw-plan", "/commission/claw-move"):
             if (self.client_address[0] != "127.0.0.1" or self.headers.get("Host") != f"127.0.0.1:{HTTP_PORT}"
                 or self.headers.get("Origin") != f"http://127.0.0.1:{HTTP_PORT}"
                 or self.headers.get("X-IRIS-Session") != COMMISSION_TOKEN):
@@ -3375,9 +3389,74 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 return
             try:
                 if parsed.path == "/commission/stop":
+                    CLAW_STOPPED.set()
                     self.respond_json(controller_request({"command":"STOP"}))
                     return
                 data = json.loads(body)
+                if parsed.path == "/commission/claw-plan":
+                    if data.get("camera_consent") is not True:
+                        raise ValueError("Camera upload consent required.")
+                    frames = [base64.b64decode(data[k], validate=True) for k in ("before","after")]
+                    if any(not 100 <= len(f) <= 250000 or not f.startswith(b"\xff\xd8") for f in frames):
+                        raise ValueError("Invalid claw camera frames.")
+                    with COMMISSION_LOCK:
+                        CLAW_PENDING.clear()
+                        result = inspect_local(*frames, data.get("zone"), data.get("label"))
+                        # Preview works even without a calibrated controller.
+                        if data.get("authorized") is not True or CLAW_STOPPED.is_set() or result["action"] == "hold":
+                            self.respond_json({**result,"preview_only":True})
+                            return
+                        status = controller_request({"command":"PING"})
+                        if status.get("gripper_only_ready") is not True or status.get("stop_latched") is not False:
+                            self.respond_json({**result,"preview_only":True,"reason":"Verified gripper-only controller is not enabled."})
+                            return
+                        target = 90 if result["action"] == "open" else 0
+                        if status.get("gripper_last_target") == target:
+                            self.respond_json({**result,"reason":"Target already commanded."})
+                            return
+                        # Closing is possible only after this session has commanded open.
+                        if target == 0 and status.get("gripper_last_target") != 90:
+                            self.respond_json({**result,"reason":"No acknowledged opening; holding."})
+                            return
+                        nonce = secrets.token_urlsafe(24)
+                        CLAW_PENDING[nonce] = (time.monotonic()+3,status,target,frames[1])
+                        self.respond_json({**result,"target":target,"approval":nonce})
+                    return
+                if parsed.path == "/commission/claw-move":
+                    with COMMISSION_LOCK:
+                        entry = CLAW_PENDING.pop(data.get("approval"),None)
+                        if not entry or CLAW_STOPPED.is_set():
+                            raise ValueError("Claw task stopped or expired.")
+                        expiry,status,target,prior = entry
+                        if time.monotonic()>expiry or controller_request({"command":"PING"})!=status:
+                            raise ValueError("Claw state changed or plan expired.")
+                        frame=base64.b64decode(data["jpeg"],validate=True)
+                        if not 100 <= len(frame) <= 250000:
+                            raise ValueError("Invalid current camera frame.")
+                        a,b=[cv2.imdecode(np.frombuffer(f,dtype=np.uint8),cv2.IMREAD_GRAYSCALE) for f in (prior,frame)]
+                        if a is None or b is None or a.shape!=b.shape:
+                            raise ValueError("Current scene cannot be checked.")
+                        # Reject changed scenes; this is not a safety-rated presence sensor.
+                        diff=cv2.absdiff(a,b)
+                        if float(np.mean(diff>20))>0.005:
+                            self.respond_json({"status":"held","reason":"Scene changed during AI decision."})
+                            return
+                        if CLAW_STOPPED.is_set() or time.monotonic()>expiry:
+                            raise ValueError("Claw stopped or expired.")
+                        try:
+                            ack=controller_request({"command":"GRIPPER_ENDPOINT","angle":target})
+                        except Exception:
+                            CLAW_STOPPED.set()
+                            self.respond_json({"error":"Claw execution unknown; use physical power cutoff and inspect. No retry."},503)
+                            return
+                        self.respond_json(ack)
+                    return
+                if parsed.path == "/commission/feedback":
+                    frames = [base64.b64decode(data[k], validate=True) for k in ("before", "after")]
+                    if any(not 100 <= len(f) <= 350000 or not f.startswith(b"\xff\xd8") for f in frames):
+                        raise ValueError("Invalid feedback frames.")
+                    self.respond_json(measure_motion(*frames))
+                    return
                 with COMMISSION_LOCK:
                     if parsed.path == "/commission/plan":
                         COMMISSION_PENDING.clear()
@@ -3386,15 +3465,23 @@ class BridgeHandler(BaseHTTPRequestHandler):
                             raise ValueError("Enter a short instruction.")
                         if data.get("camera_consent") is not True:
                             raise ValueError("Camera upload consent required.")
-                        status = controller_request({"command":"PING"})
+                        try:
+                            status = controller_request({"command":"PING"})
+                        except Exception:
+                            status = {}
                         frame = base64.b64decode(data["jpeg"], validate=True)
                         if not 100 <= len(frame) <= 500000 or not frame.startswith(b"\xff\xd8"):
                             raise ValueError("Invalid camera JPEG.")
                         result = observe(frame, task, status)
-                        if result["action"] == "hold":
+                        if result["action"] == "hold" or not status or data.get("observe_only") is True:
+                            result["action"] = "hold"
                             self.respond_json(result)
                             return
-                        command = target_for({k:result[k] for k in ("joint","action")},status)
+                        try:
+                            command = target_for({k:result[k] for k in ("joint","action")},status)
+                        except ValueError as exc:
+                            self.respond_json({**result,"action":"hold","movement_error":str(exc)})
+                            return
                         nonce = secrets.token_urlsafe(24)
                         COMMISSION_PENDING[nonce] = (time.monotonic()+20,status,command)
                         self.respond_json({**result,"command":command,"approval":nonce})
@@ -3975,7 +4062,7 @@ The points are in [y, x] format normalized to 0-1000."""
                             failed_motion_count = 0
 
                         if object_missing_count >= 2:
-                            summary = "Mă opresc: nu mai detectez obiectul cerut, deci probabil a fost luat/mutat sau nu mai este în cadru."
+                            summary = "Stopping: the requested object is no longer detected; it may have moved or left the frame."
                             robotics_status[0] = "idle"
                             robotics_status[1] = "object missing"
                             send_sse("done", {"summary": summary, "actions": actions_log, "stopped": True, "reason": "object_missing"})
@@ -3983,7 +4070,7 @@ The points are in [y, x] format normalized to 0-1000."""
                             return
 
                         if failed_motion_count >= 3:
-                            summary = "Mă opresc: mișcările cerute nu sunt rezolvate stabil de IK în poziția asta."
+                            summary = "Stopping: inverse kinematics cannot reliably solve the requested motion in this position."
                             robotics_status[0] = "idle"
                             robotics_status[1] = "motion failed"
                             send_sse("done", {"summary": summary, "actions": actions_log, "stopped": True, "reason": "motion_failed"})
@@ -4001,7 +4088,7 @@ The points are in [y, x] format normalized to 0-1000."""
 
                 robotics_status[0] = "idle"
                 robotics_status[1] = "max turns"
-                send_sse("done", {"summary": "Mă opresc: am atins limita de pași pentru task-ul curent.", "actions": actions_log, "stopped": True, "reason": "max_turns"})
+                send_sse("done", {"summary": "Stopping: the current task has reached its step limit.", "actions": actions_log, "stopped": True, "reason": "max_turns"})
 
             except Exception as e:
                 print(f"  Robotics execute error: {e}")
