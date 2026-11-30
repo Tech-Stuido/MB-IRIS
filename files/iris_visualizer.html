@@ -23,7 +23,7 @@ function clawReady(){return failures===0&&controller?.status==="ok"&&controller.
 function ready(){return failures===0&&controller?.status==="ok"&&controller.hardware_enabled===true&&controller.calibration_mode===true&&controller.stop_latched===false&&controller.coordinated_motion_enabled===false&&[0,1,2].includes(controller.calibration_channel)}
 function renderGuide(){const ch=controller?.calibration_channel;$("guide").textContent=ready()?"Active: CH"+ch+" "+names[ch]+". IRIS will request a reference, then a bounded pulse step and camera check. Confirm actual movement once.":"Select and isolate a supported joint on the Pi before testing. Coupled shoulder and base remain locked.";$("jointProgress").textContent=names.map((n,i)=>"CH"+i+" "+n+" — "+(evidence[i]?"Movement observed (not calibrated)":i>=4?"Mechanical calibration required":i===3?"Elbow calibration workflow pending":"Not verified in this session")).join("\n");}
 function clearPlan(){approval=null;clearTimeout(planTimer);}
-let manualBusy=false;
+let manualBusy=false, wizardNotice="";
 function buttons(){ const wizardOK=controller?.gripper_wizard_ready===true&&!manualBusy&&!busy&&!guided&&!clawActive&&!latched&&!uncertain&&!stopPending&&failures===0&&!!token;
  const pulse=controller?.gripper_wizard_pulse, endpoints=controller?.gripper_wizard_endpoints||{};
  const armed=wizardOK&&$("wizardConfirm").checked;
@@ -35,6 +35,7 @@ function buttons(){ const wizardOK=controller?.gripper_wizard_ready===true&&!man
  $("wizardConfirm").disabled=!wizardOK;
  $("gripWizard").hidden=clawReady();
  if(!manualBusy&&!uncertain)$("wizStatus").textContent=wizardOK?("Pulse: "+(pulse??"not initialized")+" µs | CLOSED: "+(endpoints.closed??"not recorded")+" | OPEN: "+(endpoints.open??"not recorded")):"CH0 gripper-only controller required.";
+ if(wizardNotice)$("wizStatus").textContent=wizardNotice;
  const manualLocked=manualBusy||clawActive||busy||guided||!token||!clawReady()||latched||uncertain||stopPending;$("gripperOpen").disabled=manualLocked;$("gripperClose").disabled=manualLocked; $("enable").disabled=cameraStarting||cameraReady(); $("clawStart").disabled=manualBusy||clawActive||busy||guided||!cameraReady()||!clawZone||!token||latched||uncertain||stopPending;$("clawStop").disabled=!token||stopPending;$("clawLabel").disabled=clawActive; $("clawReady").textContent=clawReady()?"Calibrated gripper-only controller available.":"Vision preview only — verified CH0 open/closed endpoints and gripper-only Pi mode required."; $("guided").disabled=manualBusy||clawActive||busy||guided||!stream||!configured||!token||!ready()||!$("arm").checked||latched||uncertain||stopPending;$("verified").disabled=!guidedAck||busy||guided||latched||uncertain; $("arm").disabled=busy||!stream||!ready()||latched||uncertain||stopPending;if(!ready()||latched||uncertain||stopPending) $("arm").checked=false; $("ask").disabled=manualBusy||clawActive||busy||guided||!stream||!token||!configured;$("check").disabled=$("ask").disabled;$("stop").disabled=!token||stopPending;$("disable").disabled=!stream;}
 async function status(){if(statusFlight)return statusFlight;statusFlight=refreshStatus();try{return await statusFlight;}finally{statusFlight=null;}}
 async function refreshStatus(){try{const r=await fetch("/commission/status",{cache:"no-store",signal:AbortSignal.timeout(9000)});const d=await r.json();if(!r.ok)throw Error(d.error);if(token&&token!==d.token){$("arm").checked=false;}token=d.token;configured=d.ai_configured===true;controller=d.controller;failures=controller?.status==="ok"?0:failures+1;$("ai").textContent=configured?"API key loaded":"API key missing";$("pi").textContent=controller?.status==="ok"?"Connected via SSH":"Pi unavailable — retrying";$("joint").textContent=controller?.calibration_channel!=null?"CH"+controller.calibration_channel+" · "+(names[controller.calibration_channel]||"Unknown"):"—";$("pulse").textContent=controller?.last_jog_us!=null?controller.last_jog_us+" µs":"Not initialized";$("system").textContent=uncertain?"Movement outcome unknown. Cut power and inspect before restarting.":latched||controller?.stop_latched?"STOP latched. Deliberate controller restart required.":ready()?"Controller ready for supervised calibration.": "Vision can operate independently. Physical movement is locked.";if(!ready())clearPlan();renderGuide();}catch(e){failures++;clearPlan();$("arm").checked=false;$("pi").textContent="Reconnecting…";$("system").textContent="Connection interrupted: "+e.message+". Motion paused; monitoring will continue.";if(failures>=3){controller=null;configured=false;}}buttons();}
@@ -234,12 +235,19 @@ async function manualGripper(angle){
 async function wizard(op,step){
  if(manualBusy||!$("wizardConfirm").checked||controller?.gripper_wizard_ready!==true||latched||uncertain||stopPending)return;
  if(op==="save"&&!confirm("Both recorded endpoints were physically observed safe, with no buzzing, binding or hard-stop contact?"))return;
- manualBusy=true;buttons();
+ wizardNotice="";manualBusy=true;buttons();
  try{
   const ack=await post("/commission/claw-calibrate",{operation:op,step,confirm:true});
-  if(ack.status!=="ok")throw Error(ack.error||"Calibration rejected.");
+  if(ack.status!=="ok"){
+   const reason=ack.error||"Calibration rejected.";
+   // Only known pre-write validation failures permit another attempt.
+   const safe=["Wait one second between steps.","Already initialized.","Initialize at reference first.","Provisional pulse boundary reached.","Record two distinct mechanically verified endpoints.","Initialize first.","CH0 wizard unavailable or calibration already saved."];
+   if(ack.status==="rejected"&&safe.includes(reason)){wizardNotice=reason;return;}
+   throw Error(reason);
+  }
+  wizardNotice="";
   if(ack.saved)$("manualStatus").textContent="Calibration saved. Manual OPEN and CLOSE available.";
- }catch(e){$("wizStatus").textContent=e.message;uncertain=true;}
+ }catch(e){wizardNotice=e.message+" — movement may be uncertain. Switch off servo power and inspect before restarting.";uncertain=true;}
  finally{manualBusy=false;await status();buttons();}
 }
 $("wizardConfirm").onchange=buttons;
