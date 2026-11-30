@@ -54,7 +54,7 @@ def tick():
             raise RuntimeError(ack.get("error", str(ack)))
         current = next_pulse
         status.set(f"Command acknowledged: {current} us | nominal {(current-1000)*180/1000:.1f}°")
-        root.after(1150, tick)
+        root.after(150, tick)
     except Exception as exc:
         lock("Jog stopped. Inspect with servo power off: " + str(exc))
 
