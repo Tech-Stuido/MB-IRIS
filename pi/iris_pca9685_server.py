@@ -282,7 +282,7 @@ def calibration_jog(channel: int, pulse_us: float) -> dict[str, Any]:
     if channel in (0, 1, 3) or bench:
         if LAST_JOG is None and pulse_us != center:
             raise ValueError("Start at the selected joint reference.")
-        if LAST_JOG is not None and abs(pulse_us - LAST_JOG) > 5:
+        if not bench and LAST_JOG is not None and abs(pulse_us - LAST_JOG) > 5:
             raise ValueError("Only 5 us per command is allowed.")
         if time.monotonic() - LAST_JOG_TIME < (0.04 if bench else 1):
             raise ValueError("Wait at least 40 ms in CH2 bench mode, otherwise one second.")
