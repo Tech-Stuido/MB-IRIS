@@ -63,6 +63,9 @@ if GRIPPER_ONLY and GRIPPER_PROFILE.exists():
         raise ValueError("Invalid saved gripper calibration.")
 if GRIPPER_ONLY and (CALIBRATION_CHANNEL != 0 or COORDINATED_MOTION_ENABLED):
     raise ValueError("Gripper-only mode requires CH0 and coordinated motion disabled.")
+CH2_BENCH = os.environ.get("IRIS_CH2_BENCH", "0") == "1"
+if CH2_BENCH and not (HARDWARE_ENABLED and CALIBRATION_MODE and CALIBRATION_CHANNEL == 2 and not GRIPPER_ONLY and not COORDINATED_MOTION_ENABLED):
+    raise ValueError("CH2 bench requires isolated CH2 calibration mode.")
 LAST_JOG = None
 LAST_JOG_TIME = 0.0
 if HARDWARE_ENABLED:
@@ -253,7 +256,9 @@ def calibration_jog(channel: int, pulse_us: float) -> dict[str, Any]:
     if channel != CALIBRATION_CHANNEL:
         raise ValueError("Only the explicitly selected calibration channel is authorized.")
     center = 1550 if channel == 1 else 1500
-    if not center - 25 <= pulse_us <= center + 25 or (pulse_us - center) % 5 != 0:
+    bench = CH2_BENCH and channel == 2
+    low, high = (1000, 2000) if bench else (center - 25, center + 25)
+    if not low <= pulse_us <= high or (pulse_us - center) % 5 != 0:
         raise ValueError("Calibration requires the selected reference ±25 us in 5 us steps.")
     if not math.isfinite(pulse_us):
         raise ValueError("Pulse width must be a finite number.")
@@ -262,6 +267,8 @@ def calibration_jog(channel: int, pulse_us: float) -> dict[str, Any]:
         raise ValueError(f"Channel {channel} has no calibration entry.")
     jog_min = item.get("jog_min_us")
     jog_max = item.get("jog_max_us")
+    if bench:
+        jog_min, jog_max = 1000, 2000
     if not isinstance(jog_min, (int, float)) or not isinstance(jog_max, (int, float)):
         raise ValueError(f"Channel {channel} has no temporary jog window.")
     if not 400 <= jog_min < jog_max <= 2600:
@@ -272,7 +279,7 @@ def calibration_jog(channel: int, pulse_us: float) -> dict[str, Any]:
             f"jog window ({jog_min:g}-{jog_max:g} us)."
         )
     global LAST_JOG, LAST_JOG_TIME
-    if channel in (0, 1, 3):
+    if channel in (0, 1, 3) or bench:
         if LAST_JOG is None and pulse_us != center:
             raise ValueError("Start at the selected joint reference.")
         if LAST_JOG is not None and abs(pulse_us - LAST_JOG) > 5:
@@ -377,6 +384,7 @@ def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
             gripper_wizard_pulse=GRIPPER_WIZARD_PULSE,
             gripper_wizard_endpoints=dict(GRIPPER_DRAFT),
             gripper_last_target=GRIPPER_LAST_TARGET,
+            ch2_bench=CH2_BENCH,
             calibration_mode=CALIBRATION_MODE,
             calibration_channel=CALIBRATION_CHANNEL,
             calibration_reference_us=1550 if CALIBRATION_CHANNEL == 1 else 1500,
@@ -396,6 +404,9 @@ def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
             stop_latched=True,
             message="Last PWM setpoints are held. Commands are blocked until the Pi controller process is restarted.",
         )
+
+    if CH2_BENCH and action != "CALIBRATION_JOG":
+        raise PermissionError("CH2 bench permits only CH2 jog, PING and STOP.")
 
     if action == "GRIPPER_CALIBRATE":
         return gripper_wizard(command)
