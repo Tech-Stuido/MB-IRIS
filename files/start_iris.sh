@@ -15,6 +15,9 @@ if [[ -L "$KEYFILE" ]]; then
     echo "Refusing a symbolic-link credential file." >&2
     exit 1
 fi
+if [[ ! -s "$KEYFILE" && "${IRIS_GUI_MODE:-0}" == 1 && -z "${GEMINI_API_KEY:-}" ]]; then
+    export GEMINI_API_KEY=""
+else
 if [[ ! -s "$KEYFILE" ]]; then
     key="${GEMINI_API_KEY:-}"
     if [[ -z "$key" ]]; then
@@ -31,6 +34,7 @@ fi
 chmod 600 -- "$KEYFILE"
 IFS= read -r GEMINI_API_KEY < "$KEYFILE"
 export GEMINI_API_KEY
+fi
 export IRIS_GEMINI_MODEL="${IRIS_GEMINI_MODEL:-gemini-robotics-er-2-preview}"
 mode=()
 web_mode=false
@@ -91,6 +95,7 @@ if $web_mode; then
     "$PYTHON" -u "$ROOT/files/iris_bridge.py" &
     BRIDGE_PID=$!
     echo "Dashboard starting at http://127.0.0.1:8765; Pi connection proceeds separately."
+    if [[ "${IRIS_GUI_MODE:-0}" != 1 ]]; then
     ( for n in {1..30}; do
         if "$PYTHON" -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8765/",timeout=1).close()' 2>/dev/null; then
             "$PYTHON" -m webbrowser -t http://127.0.0.1:8765 >/dev/null 2>&1 || true
@@ -98,6 +103,7 @@ if $web_mode; then
         fi
         sleep 1
     done ) &
+    fi
 fi
 if (( ${#mode[@]} )); then
     echo "Connecting to Raspberry Pi (password may be required once)."
@@ -107,7 +113,7 @@ if (( ${#mode[@]} )); then
     if ! "$PYTHON" -c 'import socket; s=socket.create_connection(("127.0.0.1",8766),2); s.close()' 2>/dev/null; then
         FORWARD=(-L 127.0.0.1:8766:127.0.0.1:8766)
     fi
-    if ssh -fN -M -S "$CONTROL_DIR/socket" -o ExitOnForwardFailure=yes \
+    if ssh -fN -M -S "$CONTROL_DIR/socket" -o BatchMode=yes -o ExitOnForwardFailure=yes \
         -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ConnectTimeout=10 \
         "${FORWARD[@]}" "$PI_TARGET"; then
         echo "Checking Pi controller. Keep external servo power OFF during startup."
