@@ -64,6 +64,9 @@ if GRIPPER_ONLY and GRIPPER_PROFILE.exists():
 if GRIPPER_ONLY and (CALIBRATION_CHANNEL != 0 or COORDINATED_MOTION_ENABLED):
     raise ValueError("Gripper-only mode requires CH0 and coordinated motion disabled.")
 CH2_BENCH = os.environ.get("IRIS_CH2_BENCH", "0") == "1"
+CH3_BENCH = os.environ.get("IRIS_CH3_BENCH", "0") == "1"
+if CH3_BENCH and not (HARDWARE_ENABLED and CALIBRATION_MODE and CALIBRATION_CHANNEL == 3 and not GRIPPER_ONLY and not COORDINATED_MOTION_ENABLED and not CH2_BENCH):
+    raise ValueError("CH3 bench requires isolated CH3 calibration mode.")
 if CH2_BENCH and not (HARDWARE_ENABLED and CALIBRATION_MODE and CALIBRATION_CHANNEL == 2 and not GRIPPER_ONLY and not COORDINATED_MOTION_ENABLED):
     raise ValueError("CH2 bench requires isolated CH2 calibration mode.")
 LAST_JOG = None
@@ -256,7 +259,7 @@ def calibration_jog(channel: int, pulse_us: float) -> dict[str, Any]:
     if channel != CALIBRATION_CHANNEL:
         raise ValueError("Only the explicitly selected calibration channel is authorized.")
     center = 1550 if channel == 1 else 1500
-    bench = CH2_BENCH and channel == 2
+    bench = (CH2_BENCH and channel == 2) or (CH3_BENCH and channel == 3)
     low, high = (1000, 2000) if bench else (center - 25, center + 25)
     if not low <= pulse_us <= high or (pulse_us - center) % 5 != 0:
         raise ValueError("Calibration requires the selected reference ±25 us in 5 us steps.")
@@ -285,7 +288,7 @@ def calibration_jog(channel: int, pulse_us: float) -> dict[str, Any]:
         if not bench and LAST_JOG is not None and abs(pulse_us - LAST_JOG) > 5:
             raise ValueError("Only 5 us per command is allowed.")
         if time.monotonic() - LAST_JOG_TIME < (0.04 if bench else 1):
-            raise ValueError("Wait at least 40 ms in CH2 bench mode, otherwise one second.")
+            raise ValueError("Wait at least 40 ms in isolated bench mode, otherwise one second.")
     pca.channels[channel].duty_cycle = pulse_to_duty_cycle(pulse_us)
     LAST_JOG, LAST_JOG_TIME = pulse_us, time.monotonic()
     return response(
@@ -385,6 +388,7 @@ def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
             gripper_wizard_endpoints=dict(GRIPPER_DRAFT),
             gripper_last_target=GRIPPER_LAST_TARGET,
             ch2_bench=CH2_BENCH,
+            ch3_bench=CH3_BENCH,
             calibration_mode=CALIBRATION_MODE,
             calibration_channel=CALIBRATION_CHANNEL,
             calibration_reference_us=1550 if CALIBRATION_CHANNEL == 1 else 1500,
@@ -405,8 +409,8 @@ def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
             message="Last PWM setpoints are held. Commands are blocked until the Pi controller process is restarted.",
         )
 
-    if CH2_BENCH and action != "CALIBRATION_JOG":
-        raise PermissionError("CH2 bench permits only CH2 jog, PING and STOP.")
+    if (CH2_BENCH or CH3_BENCH) and action != "CALIBRATION_JOG":
+        raise PermissionError("Isolated bench permits only selected channel jog, PING and STOP.")
 
     if action == "GRIPPER_CALIBRATE":
         return gripper_wizard(command)
