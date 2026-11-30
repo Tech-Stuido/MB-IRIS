@@ -43,7 +43,7 @@ def tick():
         stop()
         return
     desired = 1000 + 5 * round(target.get() * 200 / 180)
-    next_pulse = 1500 if current is None else current + max(-5, min(5, desired-current))
+    next_pulse = 1500 if current is None else desired
     if current == desired:
         running = False
         status.set(f"Target reached: {current} us (nominal, not measured).")
@@ -54,7 +54,11 @@ def tick():
             raise RuntimeError(ack.get("error", str(ack)))
         current = next_pulse
         status.set(f"Command acknowledged: {current} us | nominal {(current-1000)*180/1000:.1f}°")
-        root.after(50, tick)
+        if current != desired:
+            running = False
+            status.set('Reference initialized. Press MOVE again to command selected angle.')
+        else:
+            running = False
     except Exception as exc:
         lock("Jog stopped. Inspect with servo power off: " + str(exc))
 
@@ -73,7 +77,7 @@ def start():
         lock(str(exc))
 
 tk.Label(root,text="CH2 — wrist pitch",font=("Arial",20,"bold")).pack(pady=12)
-tk.Label(root,text="Nominal angle only • 1000–2000 µs • 5 µs per step").pack()
+tk.Label(root,text="Nominal angle only • 1000–2000 µs • Direct target • unloaded servo only").pack()
 scale = tk.Scale(root,from_=0,to=180,orient="horizontal",length=500,variable=target)
 scale.pack(pady=12)
 tk.Checkbutton(root,text="Horn removed, other servos disconnected, cutoff accessible",variable=armed).pack()
