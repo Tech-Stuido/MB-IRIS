@@ -3405,7 +3405,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         if data.get("confirm") is not True:
                             raise PermissionError("Operator confirmation required.")
                         cmd={"command":"GRIPPER_CALIBRATE","operation":data.get("operation"),"step":data.get("step"),"confirm":True}
-                        self.respond_json(controller_request(cmd))
+                        try:
+                            ack=controller_request(cmd)
+                        except Exception:
+                            CLAW_STOPPED.set()
+                            self.respond_json({"status":"unknown","error":"Calibration outcome unknown. Cut servo power and inspect; no retry."},503)
+                            return
+                        self.respond_json(ack)
                     return
                 if parsed.path == "/commission/claw-manual":
                     angle = data.get("angle")
