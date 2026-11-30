@@ -3381,7 +3381,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
         body = self.rfile.read(length).decode()
 
-        if parsed.path in ("/commission/plan", "/commission/move", "/commission/stop", "/commission/feedback", "/commission/claw-plan", "/commission/claw-move", "/commission/claw-manual"):
+        if parsed.path in ("/commission/plan", "/commission/move", "/commission/stop", "/commission/feedback", "/commission/claw-plan", "/commission/claw-move", "/commission/claw-manual", "/commission/claw-calibrate"):
             if (self.client_address[0] != "127.0.0.1" or self.headers.get("Host") != f"127.0.0.1:{HTTP_PORT}"
                 or self.headers.get("Origin") != f"http://127.0.0.1:{HTTP_PORT}"
                 or self.headers.get("X-IRIS-Session") != COMMISSION_TOKEN):
@@ -3393,6 +3393,20 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     self.respond_json(controller_request({"command":"STOP"}))
                     return
                 data = json.loads(body)
+                if parsed.path == "/commission/claw-calibrate":
+                    with COMMISSION_LOCK:
+                        CLAW_PENDING.clear()
+                        COMMISSION_PENDING.clear()
+                        if CLAW_STOPPED.is_set():
+                            raise PermissionError("STOP is latched.")
+                        status=controller_request({"command":"PING"})
+                        if status.get("gripper_wizard_ready") is not True:
+                            raise PermissionError("CH0 calibration controller not ready.")
+                        if data.get("confirm") is not True:
+                            raise PermissionError("Operator confirmation required.")
+                        cmd={"command":"GRIPPER_CALIBRATE","operation":data.get("operation"),"step":data.get("step"),"confirm":True}
+                        self.respond_json(controller_request(cmd))
+                    return
                 if parsed.path == "/commission/claw-manual":
                     angle = data.get("angle")
                     if type(angle) is not int or angle not in (0, 90):
