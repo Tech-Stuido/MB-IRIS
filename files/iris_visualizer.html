@@ -5,8 +5,8 @@
 
 /* IRIS workstation theme */
 :root{color-scheme:dark;--bg:#0a111c;--surface:#121e2c;--line:#26394c;--accent:#79e4cc}body{background:radial-gradient(ellipse at 20% 0%,#192e40 0,transparent 46%),var(--bg);font-family:Inter,system-ui,sans-serif}header{position:sticky;top:0;z-index:5;background:#0c1624f5;backdrop-filter:blur(14px);padding:16px 4%}header h1{font-size:24px;letter-spacing:1px}header p{font-size:12px;letter-spacing:.6px}main{gap:20px;max-width:1500px;padding:26px 4%}.card{background:linear-gradient(145deg,#172536,#101b29);border-color:var(--line);box-shadow:0 12px 32px #0003;padding:22px;border-radius:18px}h2{font-size:17px;letter-spacing:.4px}.statusgrid div{border:1px solid #26394c;border-radius:12px}.statusgrid strong{font-size:15px}.tag{border:1px solid #356d6b;background:#173d3d;color:#b4f4e3}button{transition:background .15s,transform .15s;min-height:44px;border-radius:10px}button:not(:disabled):hover{filter:brightness(1.12);transform:translateY(-1px)}button.primary{background:#79e4cc;border-color:#79e4cc}button.danger{background:#be344b;border-color:#e76b7e}#clawCanvas{border:1px solid #3a5268;border-radius:14px;max-width:none!important;object-fit:contain}#clawResult{border:1px solid #34495e}select{background:#0b1624;border:1px solid #405775;padding:10px;color:white;border-radius:8px}details.card>summary{cursor:pointer;font-weight:650;font-size:17px}details.card[open]>summary{margin-bottom:18px}.brand{display:flex;align-items:center;gap:14px}.brandmark{width:48px;height:48px;flex:none}.eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:2px;color:#8ae6cf;margin-bottom:8px}.claw-workspace{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(240px,1fr);gap:22px}.control-panel{background:#0c1725;border:1px solid #2e4359;padding:18px;border-radius:14px}.control-panel button{flex:1}.control-panel label{margin:0 0 14px}#zoneInfo{font-size:13px}#clawReady{font-size:13px;color:#b1d7d2}@media(max-width:850px){.claw-workspace{grid-template-columns:1fr}header{position:static}}
-</style></head><body>
-<header><div class="brand"><svg class="brandmark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#20394d"/><path d="M9 55h30M24 52L16 31 33 14 47 23" fill="none" stroke="#79e4cc" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/><g fill="#20394d" stroke="#daf7ee" stroke-width="2"><circle cx="24" cy="52" r="4"/><circle cx="16" cy="31" r="4"/><circle cx="33" cy="14" r="4"/></g><path d="M47 23v10l-6 5v7m6-12 6 5v7" fill="none" stroke="#daf7ee" stroke-width="3" stroke-linecap="round"/></svg><div><h1>IRIS <span style="font-weight:400;color:#9db4c9">/ Control Center</span></h1><p style="margin:3px 0 0">VISION · ROBOTICS · LOCAL CONTROL</p></div></div><span class="tag">Local vision · SSH control</span></header>
+ .fpsbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.fpsmeter{background:#101e2c;border:1px solid #38546b;border-radius:12px;padding:8px 13px;min-width:132px}.fpsmeter small{color:#a3b9cd;display:block;font-size:10px;text-transform:uppercase;letter-spacing:1px}.fpsmeter strong{font-size:21px;font-variant-numeric:tabular-nums;color:#79e4cc}.fps-track{height:4px;border-radius:4px;background:#30465a;margin-top:5px;overflow:hidden}.fps-track i{display:block;width:0%;height:100%;background:#79e4cc;transition:width .2s}.fps-mode{font-size:11px;color:#9db4c9}</style></head><body>
+<header><div class="brand"><svg class="brandmark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#20394d"/><path d="M9 55h30M24 52L16 31 33 14 47 23" fill="none" stroke="#79e4cc" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/><g fill="#20394d" stroke="#daf7ee" stroke-width="2"><circle cx="24" cy="52" r="4"/><circle cx="16" cy="31" r="4"/><circle cx="33" cy="14" r="4"/></g><path d="M47 23v10l-6 5v7m6-12 6 5v7" fill="none" stroke="#daf7ee" stroke-width="3" stroke-linecap="round"/></svg><div><h1>IRIS <span style="font-weight:400;color:#9db4c9">/ Control Center</span></h1><p style="margin:3px 0 0">VISION · ROBOTICS · LOCAL CONTROL</p></div></div><div class="fpsbar"><div class="fpsmeter"><small>Detection FPS</small><strong id="fpsValue">0.0</strong><div class="fps-track"><i id="fpsFill"></i></div><span class="fps-mode" id="fpsMode">Idle · MAX mode</span></div><span class="tag">Local vision · SSH control</span></div></header>
 <main>
 <section class="card wide"><h2>System overview</h2><div class="statusgrid"><div><small>AI configuration</small><strong id="ai">Checking…</strong></div><div><small>Raspberry Pi</small><strong id="pi">Checking…</strong></div><div><small>Active joint</small><strong id="joint">—</strong></div><div><small>Last PWM command</small><strong id="pulse">—</strong></div></div><p id="system" role="status">Connecting to IRIS…</p></section>
 <section class="card wide"><div class="eyebrow">Vision workspace</div><h2>Object-triggered claw</h2><div class="claw-workspace"><div><canvas id="clawCanvas" style="display:block;width:100%;background:#080e18;touch-action:none" aria-label="Camera detections and gripping area"></canvas><p id="zoneInfo">Draw a rectangle around the gripping area after enabling the camera.</p><div class="row"><button class="primary" id="enable">Enable camera</button><button id="disable" disabled>Turn off camera</button></div><p id="cameraStatus">Claw vision is local. Gemini conversations require separate image upload consent.</p></div><div class="control-panel"><div class="eyebrow">CH0 · gripper</div><h2>Automatic object tracking</h2><p>Open 90° · Close 0° · Otherwise hold. Uses local YOLO, not Gemini. Keep the bench guarded and use a hands-free fixture.</p><label>Test object <select id="clawLabel"><option>sports ball</option><option>bottle</option><option>cup</option><option>apple</option><option>orange</option><option>cell phone</option></select></label><div class="eyebrow">Manual gripper</div><div class="row"><button id="gripperOpen" class="primary" disabled>OPEN · 90°</button><button id="gripperClose" disabled>CLOSE · 0°</button></div><p id="manualStatus" role="status">Manual control requires verified CH0 calibration.</p><details id="gripWizard" open><summary>One-time CH0 calibration</summary><p>Isolate CH0. Initialize with linkage removed. Turn off servo power before fitting linkage. Keep hands clear, move in small steps, and stop before buzzing or mechanical stops.</p><label><input type="checkbox" id="wizardConfirm"> I am supervising the isolated gripper with power cutoff accessible.</label><div class="row"><button id="wizInit">Initialize center</button><button id="wizMinus">−10 µs</button><button id="wizPlus">+10 µs</button></div><div class="row"><button id="wizClosed">Record CLOSED</button><button id="wizOpen">Record OPEN</button><button id="wizSave" class="primary">Save calibration</button></div><p id="wizStatus" role="status">Waiting for CH0 controller.</p></details><p id="clawReady" role="status">Checking gripper calibration…</p><div class="row"><button id="clawStart" class="primary" disabled>▶ START AI</button><button id="clawStop" class="danger" disabled>■ STOP</button></div><div id="clawResult" class="result" style="margin-top:16px" aria-live="polite">Enable the camera to begin.</div></div></div></section><video id="camera" autoplay muted playsinline style="position:absolute;width:640px;height:480px;clip-path:inset(50%);pointer-events:none"></video>
@@ -172,21 +172,35 @@ $("clawStart").onclick=async()=>{
  if(motion&&!confirm("Authorize one automatic open/close cycle. Confirm verified gripper endpoints, a hands-free rigid-object fixture, exclusion of people and animals, and accessible physical power cutoff."))return;
  clawActive=true;const epoch=++clawEpoch;buttons();
  const deadline=Date.now()+90000;
- let executed=0;
+ let executed=0, completed=[];
+ $("fpsMode").textContent="Starting · MAX mode";
  const alive=()=>clawActive&&epoch===clawEpoch&&cameraReady()&&!latched&&!uncertain&&!stopPending&&Date.now()<deadline&&(!motion||clawReady());
  try{
-  let previous=jpeg(), capturedAt=performance.now();
+  let recent=[{image:jpeg(),at:performance.now()}];
+  const nextFrame=()=>new Promise(resolve=>{
+   const v=$("camera");
+   if(typeof v.requestVideoFrameCallback!=="function"){setTimeout(()=>resolve(true),16);return;}
+   let id;const timeout=setTimeout(()=>{v.cancelVideoFrameCallback(id);resolve(false);},1500);
+   id=v.requestVideoFrameCallback(()=>{clearTimeout(timeout);resolve(true);});
+  });
   while(alive()){
-   await new Promise(r=>setTimeout(r,Math.max(0,500-(performance.now()-capturedAt))));
+   if(!await nextFrame()){throw Error("Camera frame timeout; motion paused.");}
    if(!alive())break;
-   const current=jpeg(), before=previous;
-   previous=current;capturedAt=performance.now();
+   const now=performance.now(),current=jpeg();
+   // Keep a ~500 ms comparison baseline for approach detection at high FPS.
+   while(recent.length>1&&recent[1].at<=now-500)recent.shift();
+   const before=recent[0].image;
+   recent.push({image:current,at:now});
+   if(recent.length>32)recent.shift();
    const d=await post("/commission/claw-plan",{before,after:current,camera_consent:true,authorized:motion,zone,label});
    if(!alive())break;
+   const done=performance.now();completed.push(done);completed=completed.filter(t=>done-t<=2000);
+   const fps=completed.length>1?(completed.length-1)*1000/(done-completed[0]):0;
+   $("fpsValue").textContent=fps.toFixed(1);$("fpsFill").style.width=Math.min(100,fps/30*100)+"%";$("fpsMode").textContent="Live · MAX mode";
    clawBoxes=d.boxes||[];
    const decision=d.action==="open"?"OPEN 90°":d.action==="close"?"CLOSE 0°":"HOLD";
    $("clawResult").textContent=(motion?"AI decision: ":"PREVIEW only: ")+decision+"\n"+d.observation+(d.reason?"\n"+d.reason:"");
-   log("Claw AI: "+decision);
+   if(decision!=="HOLD")log("Claw AI: "+decision);
    if(motion&&d.approval&&alive()){
     let ack;
     try{ack=await post("/commission/claw-move",{approval:d.approval,jpeg:jpeg()});}
@@ -238,5 +252,6 @@ $("wizSave").onclick=()=>wizard("save");
 $("gripperOpen").onclick=()=>manualGripper(90);
 $("gripperClose").onclick=()=>manualGripper(0);
 $("clawStop").onclick=()=>{$("clawResult").textContent="Claw monitoring stopped."; $("stop").click();};
+setInterval(()=>{if(!clawActive){$("fpsValue").textContent="0.0";$("fpsFill").style.width="0%";$("fpsMode").textContent="Idle · MAX mode";}},500);
 renderGuide();buttons();status();setInterval(status,3500);
 </script></body></html>
