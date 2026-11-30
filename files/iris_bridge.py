@@ -23,6 +23,7 @@ from iris_gemini_commissioning import controller_request, target_for
 from iris_vision_commissioning import observe
 from iris_visual_feedback import measure_motion
 from iris_gripper_vision import inspect_claw
+from iris_local_claw import inspect_local
 import secrets
 COMMISSION_LOCK = threading.Lock()
 COMMISSION_PENDING = {}
@@ -3400,7 +3401,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         raise ValueError("Invalid claw camera frames.")
                     with COMMISSION_LOCK:
                         CLAW_PENDING.clear()
-                        result = inspect_claw(*frames)
+                        result = inspect_local(*frames, data.get("zone"), data.get("label"))
                         # Preview works even without a calibrated controller.
                         if data.get("authorized") is not True or CLAW_STOPPED.is_set() or result["action"] == "hold":
                             self.respond_json({**result,"preview_only":True})
