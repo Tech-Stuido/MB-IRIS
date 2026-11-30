@@ -33,6 +33,8 @@ HARDWARE_ENABLED = os.environ.get("IRIS_ENABLE_HARDWARE", "0") == "1"
 CALIBRATION_MODE = os.environ.get("IRIS_CALIBRATION_MODE", "0") == "1"
 COORDINATED_MOTION_ENABLED = os.environ.get("IRIS_ALLOW_COORDINATED_MOTION", "0") == "1"
 CONFIG_PATH = Path(__file__).with_name("servo_calibration.json")
+GRIPPER_PROFILE = Path.home()/".config"/"mb-iris"/"gripper_calibration.json"
+GRIPPER_ONLY = os.environ.get("IRIS_GRIPPER_ONLY", "0") == "1"
 MAX_LINE_BYTES = 4096
 
 with CONFIG_PATH.open("r", encoding="utf-8") as config_file:
@@ -46,9 +48,21 @@ if not isinstance(CHANNELS, dict):
 pca: PCA9685 | None = None
 STOP_LATCHED = False
 COMMAND_LOCK = threading.RLock()
-CALIBRATION_CHANNEL = int(os.environ.get('IRIS_CALIBRATION_CHANNEL', '2'))
+CALIBRATION_CHANNEL = int(os.environ.get('IRIS_CALIBRATION_CHANNEL', '0'))
 if CALIBRATION_CHANNEL not in (0, 1, 2, 3):
     raise ValueError('Only CH0–CH3 may be selected during commissioning.')
+if GRIPPER_ONLY and GRIPPER_PROFILE.exists():
+    saved=json.loads(GRIPPER_PROFILE.read_text())
+    if (saved.get("calibration_verified") is True and saved.get("enabled") is True
+        and saved.get("angle_min")==0 and saved.get("angle_max")==90
+        and type(saved.get("pulse_min_us")) is int and type(saved.get("pulse_max_us")) is int
+        and 1000<=saved["pulse_min_us"]<saved["pulse_max_us"]<=2000
+        and saved.get("pulse_direction") in ("increasing","decreasing")):
+        CHANNELS["0"]=saved
+    else:
+        raise ValueError("Invalid saved gripper calibration.")
+if GRIPPER_ONLY and (CALIBRATION_CHANNEL != 0 or COORDINATED_MOTION_ENABLED):
+    raise ValueError("Gripper-only mode requires CH0 and coordinated motion disabled.")
 LAST_JOG = None
 LAST_JOG_TIME = 0.0
 if HARDWARE_ENABLED:
@@ -282,8 +296,7 @@ def handle_command(command: dict[str, Any]) -> dict[str, Any]:
 
 
 def gripper_ready() -> bool:
-    if not (HARDWARE_ENABLED and not STOP_LATCHED and not CALIBRATION_MODE
-            and not COORDINATED_MOTION_ENABLED
+    if not (HARDWARE_ENABLED and not STOP_LATCHED and not COORDINATED_MOTION_ENABLED
             and os.environ.get("IRIS_GRIPPER_ONLY", "0") == "1"):
         return False
     try:
@@ -293,6 +306,54 @@ def gripper_ready() -> bool:
     except (ValueError, PermissionError):
         return False
 
+
+GRIPPER_DRAFT = {}
+GRIPPER_WIZARD_PULSE = None
+GRIPPER_WIZARD_TIME = 0.0
+
+def wizard_ready():
+    return HARDWARE_ENABLED and GRIPPER_ONLY and CALIBRATION_CHANNEL == 0 and not COORDINATED_MOTION_ENABLED and not STOP_LATCHED and pca is not None and not gripper_ready()
+
+def gripper_wizard(command):
+    global GRIPPER_WIZARD_PULSE, GRIPPER_WIZARD_TIME
+    if not wizard_ready():
+        raise PermissionError("CH0 wizard unavailable or calibration already saved.")
+    if command.get("confirm") is not True:
+        raise PermissionError("Operator confirmation required.")
+    op=command.get("operation")
+    if op=="jog":
+        step=command.get("step")
+        if type(step) is not int or step not in (-10,0,10):
+            raise ValueError("Only individual 10 us steps or initial reference allowed.")
+        if GRIPPER_WIZARD_PULSE is None:
+            if step!=0: raise ValueError("Initialize at reference first.")
+            target=1500
+        else:
+            if step==0: raise ValueError("Already initialized.")
+            target=GRIPPER_WIZARD_PULSE+step
+        if not 1000<=target<=2000: raise ValueError("Provisional pulse boundary reached.")
+        if time.monotonic()-GRIPPER_WIZARD_TIME<1: raise ValueError("Wait one second between steps.")
+        pca.channels[0].duty_cycle=pulse_to_duty_cycle(target)
+        GRIPPER_WIZARD_PULSE=target
+        GRIPPER_WIZARD_TIME=time.monotonic()
+    elif op in ("open","closed"):
+        if GRIPPER_WIZARD_PULSE is None: raise ValueError("Initialize first.")
+        GRIPPER_DRAFT[op]=GRIPPER_WIZARD_PULSE
+    elif op=="save":
+        if set(GRIPPER_DRAFT)!={"open","closed"} or GRIPPER_DRAFT["open"]==GRIPPER_DRAFT["closed"]:
+            raise ValueError("Record two distinct mechanically verified endpoints.")
+        low,high=sorted(GRIPPER_DRAFT.values())
+        profile=dict(CHANNELS["0"],enabled=True,calibration_verified=True,angle_min=0,angle_max=90,
+                     pulse_min_us=low,pulse_max_us=high,pulse_direction="increasing" if GRIPPER_DRAFT["open"]>GRIPPER_DRAFT["closed"] else "decreasing")
+        GRIPPER_PROFILE.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+        tmp=GRIPPER_PROFILE.with_suffix(".tmp")
+        with tmp.open("w") as f:
+            os.chmod(tmp,0o600)
+            json.dump(profile,f,indent=2)
+        os.replace(tmp,GRIPPER_PROFILE)
+        CHANNELS["0"]=profile
+    else: raise ValueError("Unknown calibration operation.")
+    return response("ok",pulse_us=GRIPPER_WIZARD_PULSE,endpoints=dict(GRIPPER_DRAFT),saved=gripper_ready())
 
 GRIPPER_LAST_TIME = 0.0
 GRIPPER_LAST_TARGET = None
@@ -312,6 +373,9 @@ def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
             ],
             full_arm_ready=all_arm_channels_calibrated(),
             gripper_only_ready=gripper_ready(),
+            gripper_wizard_ready=wizard_ready(),
+            gripper_wizard_pulse=GRIPPER_WIZARD_PULSE,
+            gripper_wizard_endpoints=dict(GRIPPER_DRAFT),
             gripper_last_target=GRIPPER_LAST_TARGET,
             calibration_mode=CALIBRATION_MODE,
             calibration_channel=CALIBRATION_CHANNEL,
@@ -333,6 +397,9 @@ def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
             message="Last PWM setpoints are held. Commands are blocked until the Pi controller process is restarted.",
         )
 
+    if action == "GRIPPER_CALIBRATE":
+        return gripper_wizard(command)
+
     if action == "GRIPPER_ENDPOINT":
         if not gripper_ready():
             raise PermissionError("Gripper-only mode requires verified mechanical endpoints and explicit startup authorization.")
@@ -347,6 +414,9 @@ def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
         GRIPPER_LAST_TIME = time.monotonic()
         GRIPPER_LAST_TARGET = angle
         return result
+
+    if GRIPPER_ONLY:
+        raise PermissionError("Only gripper commands are allowed in gripper-only mode.")
 
     if action == "SET_ANGLE":
         if HARDWARE_ENABLED and not COORDINATED_MOTION_ENABLED:
