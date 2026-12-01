@@ -426,8 +426,8 @@ def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
         angle = command.get("angle")
         if type(angle) is not int or not 0 <= angle <= 90 or command.get("uncoupled") is not True:
             raise ValueError("Uncoupled bench confirmation and integer angle 0–90 required.")
-        if (PAIR_ANGLE is None and angle != 0) or (PAIR_ANGLE is not None and abs(angle-PAIR_ANGLE)>1):
-            raise ValueError("Start at zero and move one degree per command.")
+        if (PAIR_ANGLE is None and angle != 0) or (PAIR_ANGLE is not None and abs(angle-PAIR_ANGLE)>3):
+            raise ValueError("Start at zero and move at most three degrees per command.")
         if time.monotonic()-PAIR_TIME < 0.1:
             raise ValueError("Pair rate limit.")
         pulse = 1500 + 5*round(angle*100/90)
