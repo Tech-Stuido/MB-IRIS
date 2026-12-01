@@ -85,6 +85,12 @@ if WRIST_BENCH and not (HARDWARE_ENABLED and CALIBRATION_MODE and CALIBRATION_CH
 CLAW_BENCH = os.environ.get("IRIS_CLAW_UNLOADED", "0") == "1"
 if CLAW_BENCH and not (HARDWARE_ENABLED and CALIBRATION_MODE and CALIBRATION_CHANNEL == 0 and not GRIPPER_ONLY and not COORDINATED_MOTION_ENABLED and not CH2_BENCH and not CH3_BENCH and not SHOULDER_BENCH and not BASE_BENCH and not WRIST_BENCH):
     raise ValueError("Claw bench requires isolated unloaded CH0.")
+UNIFIED_BENCH = os.environ.get("IRIS_UNIFIED_BENCH", "0") == "1"
+if UNIFIED_BENCH and not (HARDWARE_ENABLED and CALIBRATION_MODE and not COORDINATED_MOTION_ENABLED and not GRIPPER_ONLY and not any((CH2_BENCH, CH3_BENCH, SHOULDER_BENCH, BASE_BENCH, WRIST_BENCH, CLAW_BENCH))):
+    raise ValueError("Unified bench requires isolated hardware calibration without other modes.")
+UNIFIED_JOINT = None
+UNIFIED_LAST = None
+UNIFIED_TIME = 0.0
 PAIR_ANGLE = None
 PAIR_TIME = 0.0
 LAST_JOG = None
@@ -388,6 +394,56 @@ def gripper_wizard(command):
 GRIPPER_LAST_TIME = 0.0
 GRIPPER_LAST_TARGET = None
 
+def unified_bench(command):
+    global UNIFIED_JOINT, UNIFIED_LAST, UNIFIED_TIME, STOP_LATCHED
+    if STOP_LATCHED or pca is None:
+        raise PermissionError("Bench stopped or unavailable.")
+    action = command.get("command")
+    if action == "BENCH_SELECT":
+        joint = command.get("joint")
+        if type(joint) is not int or joint not in (0,1,2,3,4,6):
+            raise ValueError("Invalid joint.")
+        if command.get("power_off") is not True or command.get("isolated") is not True:
+            raise PermissionError("Switch only with servo power off, linkage removed and other servos disconnected.")
+        try:
+            for ch in range(7):
+                pca.channels[ch].duty_cycle = 0
+        except Exception:
+            STOP_LATCHED = True
+            raise
+        UNIFIED_JOINT, UNIFIED_LAST, UNIFIED_TIME = joint, None, 0.0
+        return response("bench_selected", joint=joint)
+    if action != "BENCH_JOG" or UNIFIED_JOINT is None or command.get("joint") != UNIFIED_JOINT or command.get("isolated") is not True:
+        raise PermissionError("Select isolated joint first.")
+    value = command.get("value")
+    if type(value) not in (int,float) or not math.isfinite(value):
+        raise ValueError("Finite target required.")
+    pair = UNIFIED_JOINT == 4
+    reference = 0 if pair else (1550 if UNIFIED_JOINT == 1 else 1500)
+    if pair:
+        if not 0 <= value <= 90: raise ValueError("Pair angle outside 0–90.")
+    elif not 1000 <= value <= 2000 or value % 5 != 0:
+        raise ValueError("Pulse outside 1000–2000 us or not a 5 us increment.")
+    if UNIFIED_LAST is None and value != reference:
+        raise ValueError("Initialize at reference first.")
+    if UNIFIED_LAST is not None and abs(value-UNIFIED_LAST) > (5 if pair else 50):
+        raise ValueError("Step too large.")
+    if time.monotonic()-UNIFIED_TIME < 0.04:
+        raise ValueError("Bench rate limit.")
+    try:
+        if pair:
+            pulse = 1500 + 5*round(value*100/90)
+            pca.channels[4].duty_cycle = pulse_to_duty_cycle(pulse)
+            pca.channels[5].duty_cycle = pulse_to_duty_cycle(3500-pulse)
+        else:
+            pca.channels[UNIFIED_JOINT].duty_cycle = pulse_to_duty_cycle(value)
+    except Exception:
+        STOP_LATCHED = True
+        raise
+    UNIFIED_LAST, UNIFIED_TIME = value, time.monotonic()
+    return response("bench_jogged", joint=UNIFIED_JOINT, value=value, hardware_moved=True)
+
+
 def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
     global STOP_LATCHED, GRIPPER_LAST_TIME, GRIPPER_LAST_TARGET, PAIR_ANGLE, PAIR_TIME
     action = str(command.get("command", "")).upper()
@@ -414,6 +470,9 @@ def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
             base_unloaded=BASE_UNLOADED,
             wrist_bench=WRIST_BENCH,
             claw_bench=CLAW_BENCH,
+            unified_bench=UNIFIED_BENCH,
+            unified_joint=UNIFIED_JOINT,
+            unified_last=UNIFIED_LAST,
             pair_bench=PAIR_BENCH,
             pair_angle=PAIR_ANGLE,
             calibration_mode=CALIBRATION_MODE,
@@ -435,6 +494,9 @@ def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
             stop_latched=True,
             message="Last PWM setpoints are held. Commands are blocked until the Pi controller process is restarted.",
         )
+
+    if UNIFIED_BENCH:
+        return unified_bench(command)
 
     if PAIR_BENCH:
         if action != "PAIR_JOG" or STOP_LATCHED:
