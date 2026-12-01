@@ -12,7 +12,7 @@ root.title("MB-IRIS | 3D joint studio")
 root.geometry("1250x850")
 root.minsize(900,650)
 root.configure(bg="#101827")
-angles=[45,90,75,45,65,115,90]
+angles=[45,90,75,45,90,180,90]
 history=[]
 zoom=1.0
 faces=[]
@@ -23,7 +23,7 @@ selected=tk.IntVar(value=4)
 live=tk.BooleanVar(value=False)
 armed=tk.BooleanVar(value=False)
 status=tk.StringVar(value="Simulation — no hardware commands.")
-angle=tk.IntVar(value=65)
+angle=tk.IntVar(value=90)
 yaw=0.65
 pitch=0.35
 locked=False
@@ -109,7 +109,7 @@ def draw(*_):
     cylinder((0,23,0),47,12,up,"#a8b7c7")
     box((0,42,0),(80,35,70),"#536b83",(f,up,z))
     shoulder=(0,65,0)
-    a=math.radians(angles[4]);b=a+math.radians(angles[3]-90);c=b+math.radians(angles[2]-90)
+    a=math.radians(angles[4]-90);b=a+math.radians(angles[3]-90);c=b+math.radians(angles[2]-90)
     elbow=advance(shoulder,122,a);wrist=advance(elbow,105,b);roll=advance(wrist,32,c);tip=advance(wrist,58,c)
     for p,q,t,width in [(shoulder,elbow,a,30),(elbow,wrist,b,25),(wrist,tip,c,20)]:
         mid=mul(add(p,q),.5);length=math.dist(p,q); ax=axes(t)
@@ -200,6 +200,15 @@ def check_connection():
         connection.set("Pi connected • CH"+str(state.get("calibration_channel"))+(" • STOP" if state.get("stop_latched") else " • bench" if state.get("calibration_mode") else " • not in bench"))
     except Exception as e:
         connection.set("Pi unavailable: "+str(e))
+def shoulder_preview(value):
+    # Proposed mirrored mounting, not a calibrated hardware mapping.
+    value=max(0,min(90,int(float(value))))
+    remember()
+    angles[4]=90+value
+    angles[5]=180-value
+    choose(4)
+    status.set(f"Shoulder {value}°: CH4 {angles[4]}°, CH5 {angles[5]}°. Preview only.")
+
 def save_pose():
     file=filedialog.asksaveasfilename(defaultextension=".json",filetypes=[("Pose JSON","*.json")])
     if file:
@@ -271,6 +280,13 @@ ttk.Button(row,text="− 5°",command=lambda:nudge(-5)).pack(side="left",expand=
 ttk.Spinbox(row,from_=0,to=180,textvariable=angle,width=6,state="readonly",command=preview).pack(side="left",padx=5)
 ttk.Button(row,text="+ 5°",command=lambda:nudge(5)).pack(side="left",expand=True,fill="x")
 ttk.Label(side,textvariable=pose_info).pack(pady=6)
+ttk.Label(side,text="PAIRED SHOULDER • PREVIEW",font=("Arial",11,"bold")).pack(anchor="w")
+shoulder_value=tk.IntVar(value=0)
+row=tk.Frame(side,bg="#182437");row.pack(fill="x")
+ttk.Spinbox(row,from_=0,to=90,textvariable=shoulder_value,width=6,state="readonly",command=lambda:shoulder_preview(shoulder_value.get())).pack(side="left")
+ttk.Button(row,text="Preview pair",command=lambda:shoulder_preview(shoulder_value.get())).pack(side="left",expand=True,fill="x")
+ttk.Button(row,text="0°",command=lambda:(shoulder_value.set(0),shoulder_preview(0))).pack(side="left")
+ttk.Label(side,text="CH4 = 90 + joint; CH5 = 180 − joint").pack(anchor="w")
 ttk.Label(side,text="SIMULATION TOOLS",font=("Arial",11,"bold")).pack(anchor="w")
 for group in [
     [("Neutral",lambda:set_pose([90]*7)),("Reach",lambda:set_pose([90,90,85,100,40,140,90])),("Park",lambda:set_pose([30,90,55,35,115,65,90]))],
