@@ -78,6 +78,7 @@ if PAIR_BENCH and not (SHOULDER_BENCH and CALIBRATION_CHANNEL == 4):
 BASE_BENCH = os.environ.get("IRIS_BASE_BENCH", "0") == "1"
 if BASE_BENCH and not (HARDWARE_ENABLED and CALIBRATION_MODE and CALIBRATION_CHANNEL == 6 and not GRIPPER_ONLY and not COORDINATED_MOTION_ENABLED and not CH2_BENCH and not CH3_BENCH and not SHOULDER_BENCH and not PAIR_BENCH):
     raise ValueError("Base bench requires isolated CH6 calibration.")
+BASE_UNLOADED = BASE_BENCH and os.environ.get("IRIS_BASE_UNLOADED", "0") == "1"
 PAIR_ANGLE = None
 PAIR_TIME = 0.0
 LAST_JOG = None
@@ -270,7 +271,7 @@ def calibration_jog(channel: int, pulse_us: float) -> dict[str, Any]:
     if channel != CALIBRATION_CHANNEL:
         raise ValueError("Only the explicitly selected calibration channel is authorized.")
     center = 1550 if channel == 1 else 1500
-    bench = (CH2_BENCH and channel == 2) or (CH3_BENCH and channel == 3) or (SHOULDER_BENCH and channel == CALIBRATION_CHANNEL and channel in (4, 5))
+    bench = (CH2_BENCH and channel == 2) or (CH3_BENCH and channel == 3) or (SHOULDER_BENCH and channel == CALIBRATION_CHANNEL and channel in (4, 5)) or (BASE_UNLOADED and channel == 6)
     low, high = (1000, 2000) if bench else (center - 25, center + 25)
     if not low <= pulse_us <= high or (pulse_us - center) % 5 != 0:
         raise ValueError("Calibration requires the selected reference ±25 us in 5 us steps.")
@@ -281,7 +282,7 @@ def calibration_jog(channel: int, pulse_us: float) -> dict[str, Any]:
         raise ValueError(f"Channel {channel} has no calibration entry.")
     jog_min = item.get("jog_min_us")
     jog_max = item.get("jog_max_us")
-    if BASE_BENCH and channel == 6:
+    if BASE_BENCH and channel == 6 and not BASE_UNLOADED:
         jog_min, jog_max = 1475, 1525
     elif bench:
         jog_min, jog_max = 1000, 2000
@@ -404,6 +405,7 @@ def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
             ch3_bench=CH3_BENCH,
             shoulder_bench=SHOULDER_BENCH,
             base_bench=BASE_BENCH,
+            base_unloaded=BASE_UNLOADED,
             pair_bench=PAIR_BENCH,
             pair_angle=PAIR_ANGLE,
             calibration_mode=CALIBRATION_MODE,
