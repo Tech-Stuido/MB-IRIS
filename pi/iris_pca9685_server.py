@@ -49,7 +49,7 @@ pca: PCA9685 | None = None
 STOP_LATCHED = False
 COMMAND_LOCK = threading.RLock()
 CALIBRATION_CHANNEL = int(os.environ.get('IRIS_CALIBRATION_CHANNEL', '0'))
-if CALIBRATION_CHANNEL not in (0, 1, 2, 3) and not (CALIBRATION_CHANNEL in (4, 5) and os.environ.get("IRIS_SHOULDER_BENCH", "0") == "1"):
+if CALIBRATION_CHANNEL not in (0, 1, 2, 3) and not (CALIBRATION_CHANNEL in (4, 5) and os.environ.get("IRIS_SHOULDER_BENCH", "0") == "1") and not (CALIBRATION_CHANNEL == 6 and os.environ.get("IRIS_BASE_BENCH", "0") == "1"):
     raise ValueError("Only CH0–CH3 or explicitly selected CH4/CH5 shoulder bench may be selected during commissioning.")
 if GRIPPER_ONLY and GRIPPER_PROFILE.exists():
     saved=json.loads(GRIPPER_PROFILE.read_text())
@@ -75,6 +75,9 @@ if CH2_BENCH and not (HARDWARE_ENABLED and CALIBRATION_MODE and CALIBRATION_CHAN
 PAIR_BENCH = os.environ.get("IRIS_SHOULDER_PAIR_BENCH", "0") == "1"
 if PAIR_BENCH and not (SHOULDER_BENCH and CALIBRATION_CHANNEL == 4):
     raise ValueError("Pair bench requires shoulder bench CH4 startup.")
+BASE_BENCH = os.environ.get("IRIS_BASE_BENCH", "0") == "1"
+if BASE_BENCH and not (HARDWARE_ENABLED and CALIBRATION_MODE and CALIBRATION_CHANNEL == 6 and not GRIPPER_ONLY and not COORDINATED_MOTION_ENABLED and not CH2_BENCH and not CH3_BENCH and not SHOULDER_BENCH and not PAIR_BENCH):
+    raise ValueError("Base bench requires isolated CH6 calibration.")
 PAIR_ANGLE = None
 PAIR_TIME = 0.0
 LAST_JOG = None
@@ -278,7 +281,9 @@ def calibration_jog(channel: int, pulse_us: float) -> dict[str, Any]:
         raise ValueError(f"Channel {channel} has no calibration entry.")
     jog_min = item.get("jog_min_us")
     jog_max = item.get("jog_max_us")
-    if bench:
+    if BASE_BENCH and channel == 6:
+        jog_min, jog_max = 1475, 1525
+    elif bench:
         jog_min, jog_max = 1000, 2000
     if not isinstance(jog_min, (int, float)) or not isinstance(jog_max, (int, float)):
         raise ValueError(f"Channel {channel} has no temporary jog window.")
@@ -290,12 +295,12 @@ def calibration_jog(channel: int, pulse_us: float) -> dict[str, Any]:
             f"jog window ({jog_min:g}-{jog_max:g} us)."
         )
     global LAST_JOG, LAST_JOG_TIME
-    if channel in (0, 1, 3) or bench:
+    if channel in (0, 1, 3) or bench or BASE_BENCH:
         if LAST_JOG is None and pulse_us != center:
             raise ValueError("Start at the selected joint reference.")
         if not bench and LAST_JOG is not None and abs(pulse_us - LAST_JOG) > 5:
             raise ValueError("Only 5 us per command is allowed.")
-        if time.monotonic() - LAST_JOG_TIME < (0.04 if bench else 1):
+        if time.monotonic() - LAST_JOG_TIME < (0.04 if bench or BASE_BENCH else 1):
             raise ValueError("Wait at least 40 ms in isolated bench mode, otherwise one second.")
     pca.channels[channel].duty_cycle = pulse_to_duty_cycle(pulse_us)
     LAST_JOG, LAST_JOG_TIME = pulse_us, time.monotonic()
@@ -398,6 +403,7 @@ def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
             ch2_bench=CH2_BENCH,
             ch3_bench=CH3_BENCH,
             shoulder_bench=SHOULDER_BENCH,
+            base_bench=BASE_BENCH,
             pair_bench=PAIR_BENCH,
             pair_angle=PAIR_ANGLE,
             calibration_mode=CALIBRATION_MODE,
@@ -440,7 +446,7 @@ def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
         PAIR_ANGLE, PAIR_TIME = angle, time.monotonic()
         return response("pair_jogged", angle=angle, pulses_us={"4":pulse,"5":3500-pulse}, hardware_moved=True)
 
-    if (CH2_BENCH or CH3_BENCH or SHOULDER_BENCH) and action != "CALIBRATION_JOG":
+    if (CH2_BENCH or CH3_BENCH or SHOULDER_BENCH or BASE_BENCH) and action != "CALIBRATION_JOG":
         raise PermissionError("Isolated bench permits only selected channel jog, PING and STOP.")
 
     if action == "GRIPPER_CALIBRATE":
