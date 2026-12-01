@@ -15,9 +15,16 @@ def request(command):
 
 root = tk.Tk()
 root.title(f"IRIS | CH{CHANNEL} unloaded shoulder test")
-root.geometry("580x380")
+root.geometry("620x440")
 status = tk.StringVar(value="Checking controller...")
-target = tk.IntVar(value=90)
+target = tk.IntVar(value=0)
+pair_info = tk.StringVar()
+def servo_angle():
+    return 90+target.get() if CHANNEL==4 else 180-target.get()
+def update_pair(*_):
+    pair_info.set(f"CH4: {90+target.get()}°    |    CH5: {180-target.get()}°")
+target.trace_add("write",update_pair)
+update_pair()
 armed = tk.BooleanVar(value=False)
 current = None
 running = False
@@ -46,7 +53,7 @@ def tick():
     if not armed.get():
         stop()
         return
-    desired = 1000 + 5 * round(target.get() * 200 / 180)
+    desired = 1000 + 5 * round(servo_angle() * 200 / 180)
     next_pulse = 1500 if current is None else desired
     if current == desired:
         running = False
@@ -81,13 +88,15 @@ def start():
         lock(str(exc))
 
 tk.Label(root,text=f"CH{CHANNEL} — shoulder",font=("Arial",20,"bold")).pack(pady=12)
-tk.Label(root,text="Nominal angle only • 1000–2000 µs • Direct target • unloaded servo only").pack()
-scale = tk.Scale(root,from_=0,to=180,orient="horizontal",length=500,variable=target)
+tk.Label(root,text="Logical shoulder angle • provisional mirrored mapping • unloaded only").pack()
+scale = tk.Scale(root,from_=0,to=90,orient="horizontal",length=500,variable=target)
 scale.pack(pady=12)
-tk.Checkbutton(root,text="Horn removed, other shoulder unplugged, cutoff accessible",variable=armed).pack()
+tk.Label(root,textvariable=pair_info,font=("Arial",16,"bold")).pack()
+tk.Label(root,text=f"Only CH{CHANNEL} receives commands; paired output locked.").pack()
+tk.Checkbutton(root,text="Horn removed, all other servos unplugged, cutoff accessible",variable=armed).pack()
 move = tk.Button(root,text="MOVE TO TARGET",command=start,width=24)
 move.pack(pady=6)
-tk.Button(root,text="SELECT CENTER (90°)",command=lambda:target.set(90)).pack()
+tk.Button(root,text="SELECT START (0°)",command=lambda:target.set(0)).pack()
 tk.Button(root,text="STOP — latch",command=stop,bg="red",fg="white",width=24).pack(pady=6)
 tk.Label(root,textvariable=status,wraplength=540).pack(pady=10)
 def close():
