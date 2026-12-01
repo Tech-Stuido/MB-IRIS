@@ -72,6 +72,11 @@ if CH3_BENCH and not (HARDWARE_ENABLED and CALIBRATION_MODE and CALIBRATION_CHAN
     raise ValueError("CH3 bench requires isolated CH3 calibration mode.")
 if CH2_BENCH and not (HARDWARE_ENABLED and CALIBRATION_MODE and CALIBRATION_CHANNEL == 2 and not GRIPPER_ONLY and not COORDINATED_MOTION_ENABLED):
     raise ValueError("CH2 bench requires isolated CH2 calibration mode.")
+PAIR_BENCH = os.environ.get("IRIS_SHOULDER_PAIR_BENCH", "0") == "1"
+if PAIR_BENCH and not (SHOULDER_BENCH and CALIBRATION_CHANNEL == 4):
+    raise ValueError("Pair bench requires shoulder bench CH4 startup.")
+PAIR_ANGLE = None
+PAIR_TIME = 0.0
 LAST_JOG = None
 LAST_JOG_TIME = 0.0
 if HARDWARE_ENABLED:
@@ -372,7 +377,7 @@ GRIPPER_LAST_TIME = 0.0
 GRIPPER_LAST_TARGET = None
 
 def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
-    global STOP_LATCHED, GRIPPER_LAST_TIME, GRIPPER_LAST_TARGET
+    global STOP_LATCHED, GRIPPER_LAST_TIME, GRIPPER_LAST_TARGET, PAIR_ANGLE, PAIR_TIME
     action = str(command.get("command", "")).upper()
 
     if action == "PING":
@@ -393,6 +398,8 @@ def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
             ch2_bench=CH2_BENCH,
             ch3_bench=CH3_BENCH,
             shoulder_bench=SHOULDER_BENCH,
+            pair_bench=PAIR_BENCH,
+            pair_angle=PAIR_ANGLE,
             calibration_mode=CALIBRATION_MODE,
             calibration_channel=CALIBRATION_CHANNEL,
             calibration_reference_us=1550 if CALIBRATION_CHANNEL == 1 else 1500,
@@ -412,6 +419,26 @@ def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
             stop_latched=True,
             message="Last PWM setpoints are held. Commands are blocked until the Pi controller process is restarted.",
         )
+
+    if PAIR_BENCH:
+        if action != "PAIR_JOG" or STOP_LATCHED:
+            raise PermissionError("Pair bench permits only PAIR_JOG, PING and STOP.")
+        angle = command.get("angle")
+        if type(angle) is not int or not 0 <= angle <= 90 or command.get("uncoupled") is not True:
+            raise ValueError("Uncoupled bench confirmation and integer angle 0–90 required.")
+        if (PAIR_ANGLE is None and angle != 0) or (PAIR_ANGLE is not None and abs(angle-PAIR_ANGLE)>1):
+            raise ValueError("Start at zero and move one degree per command.")
+        if time.monotonic()-PAIR_TIME < 0.1:
+            raise ValueError("Pair rate limit.")
+        pulse = 1500 + 5*round(angle*100/90)
+        try:
+            for ch in (4,5):
+                pca.channels[ch].duty_cycle = pulse_to_duty_cycle(pulse)
+        except Exception:
+            STOP_LATCHED = True
+            raise
+        PAIR_ANGLE, PAIR_TIME = angle, time.monotonic()
+        return response("pair_jogged", angle=angle, pulse_us=pulse, hardware_moved=True)
 
     if (CH2_BENCH or CH3_BENCH or SHOULDER_BENCH) and action != "CALIBRATION_JOG":
         raise PermissionError("Isolated bench permits only selected channel jog, PING and STOP.")
