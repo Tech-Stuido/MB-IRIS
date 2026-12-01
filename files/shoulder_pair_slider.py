@@ -17,7 +17,7 @@ current=None
 running=False
 locked=False
 def update(*args):
-    display.set(f"CH4: {90+target.get()}°   |   CH5: {90+target.get()}°")
+    display.set(f"CH4: {90+target.get()}°   |   CH5: {180-target.get()}°")
 target.trace_add("write",update)
 update()
 def stop():
