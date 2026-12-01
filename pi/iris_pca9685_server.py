@@ -49,8 +49,8 @@ pca: PCA9685 | None = None
 STOP_LATCHED = False
 COMMAND_LOCK = threading.RLock()
 CALIBRATION_CHANNEL = int(os.environ.get('IRIS_CALIBRATION_CHANNEL', '0'))
-if CALIBRATION_CHANNEL not in (0, 1, 2, 3):
-    raise ValueError('Only CH0–CH3 may be selected during commissioning.')
+if CALIBRATION_CHANNEL not in (0, 1, 2, 3) and not (CALIBRATION_CHANNEL in (4, 5) and os.environ.get("IRIS_SHOULDER_BENCH", "0") == "1"):
+    raise ValueError("Only CH0–CH3 or explicitly selected CH4/CH5 shoulder bench may be selected during commissioning.")
 if GRIPPER_ONLY and GRIPPER_PROFILE.exists():
     saved=json.loads(GRIPPER_PROFILE.read_text())
     if (saved.get("calibration_verified") is True and saved.get("enabled") is True
