@@ -424,11 +424,11 @@ def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
         if action != "PAIR_JOG" or STOP_LATCHED:
             raise PermissionError("Pair bench permits only PAIR_JOG, PING and STOP.")
         angle = command.get("angle")
-        if type(angle) is not int or not 0 <= angle <= 90 or command.get("uncoupled") is not True:
-            raise ValueError("Uncoupled bench confirmation and integer angle 0–90 required.")
+        if type(angle) not in (int, float) or not math.isfinite(angle) or not 0 <= angle <= 90 or command.get("uncoupled") is not True:
+            raise ValueError("Uncoupled bench confirmation and finite angle 0–90 required.")
         if PAIR_ANGLE is None and angle != 0:
             raise ValueError("Initialize at zero before commanding a target.")
-        if time.monotonic()-PAIR_TIME < 0.1:
+        if time.monotonic()-PAIR_TIME < 0.025:
             raise ValueError("Pair rate limit.")
         pulse = 1500 + 5*round(angle*100/90)
         try:
