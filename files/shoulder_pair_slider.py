@@ -34,13 +34,13 @@ def tick():
     if not running or locked:return
     if not armed.get():stop();return
     if current==target.get():running=False;return
-    step=0 if current is None else current+(1 if target.get()>current else -1)
+    step=0 if current is None else current+max(-3,min(3,target.get()-current))
     try:
         a=request({"command":"PAIR_JOG","angle":step,"uncoupled":True})
         if a.get("status")!="pair_jogged":raise RuntimeError(str(a))
         current=step
         status.set(f"Commanded shoulder: {current}° (not measured)")
-        root.after(150,tick)
+        root.after(110,tick)
     except Exception as e:
         stop()
         status.set("Motion locked. Cut power and inspect: "+str(e))
