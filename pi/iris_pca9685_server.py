@@ -433,12 +433,12 @@ def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
         pulse = 1500 + 5*round(angle*100/90)
         try:
             for ch in (4,5):
-                pca.channels[ch].duty_cycle = pulse_to_duty_cycle(pulse)
+                pca.channels[ch].duty_cycle = pulse_to_duty_cycle(pulse if ch == 4 else 3500-pulse)
         except Exception:
             STOP_LATCHED = True
             raise
         PAIR_ANGLE, PAIR_TIME = angle, time.monotonic()
-        return response("pair_jogged", angle=angle, pulse_us=pulse, hardware_moved=True)
+        return response("pair_jogged", angle=angle, pulses_us={"4":pulse,"5":3500-pulse}, hardware_moved=True)
 
     if (CH2_BENCH or CH3_BENCH or SHOULDER_BENCH) and action != "CALIBRATION_JOG":
         raise PermissionError("Isolated bench permits only selected channel jog, PING and STOP.")
