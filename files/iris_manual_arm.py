@@ -38,7 +38,7 @@ def main():
         v=tk.DoubleVar(value=45)
         values[name]=v
         ttk.Label(panel,text=label+"  CH"+"/".join(map(str,channels)),font=("Sans",12)).grid(row=row,column=0,sticky="w",pady=6)
-        scale=tk.Scale(panel,from_=0,to=90,resolution=0.5,orient="horizontal",length=480,variable=v,state="disabled")
+        scale=tk.Scale(panel,from_=0,to=90,resolution=0.5,orient="horizontal",length=480,variable=v,state="normal")
         scale.grid(row=row,column=1,sticky="ew")
         scales[name]=scale
     panel.columnconfigure(1,weight=1)
@@ -59,7 +59,8 @@ def main():
         nonlocal connected,bounds
         if armed or stopped or busy:return
         connected=False
-        enable("disabled")
+        arm_button.configure(state="disabled")
+        enable("normal")
         try:
             a=request({"command":"PING"})
             if a.get("stop_latched"):raise ValueError("STOP latched. Restart Pi deliberately.")
@@ -74,10 +75,11 @@ def main():
                 scale.configure(from_=lo,to=hi)
                 values[name].set((lo+hi)/2)
             connected=True
+            arm_button.configure(state="normal")
             enable("normal")
             status.set("Set sliders to the actual supported starting pose. Press ARM once.")
         except Exception as e:
-            status.set(str(e))
+            status.set("PREVIEW ONLY — "+str(e))
     def send(pose):
         frame={str(ch):round(pose[name],3) for name,_,channels in JOINTS if name in pose for ch in channels}
         a=request({"command":"SET_ANGLES","angles":frame})
@@ -100,7 +102,10 @@ def main():
             status.set("Arm failed; motion locked: "+str(e))
     def move(name):
         nonlocal busy
-        if not armed or stopped or busy:return
+        if stopped or busy:return
+        if not armed:
+            if not connected:status.set("PREVIEW ONLY — "+name.replace("_"," ").title()+": "+str(values[name].get())+"°; no hardware command sent.")
+            return
         origin=current[name]
         goal=values[name].get()
         if abs(goal-origin)<0.001:return
@@ -136,7 +141,8 @@ def main():
     buttons=ttk.Frame(root)
     buttons.pack(pady=8)
     ttk.Button(buttons,text="CONNECT",command=connect).pack(side="left",padx=6)
-    ttk.Button(buttons,text="ARM",command=arm).pack(side="left",padx=6)
+    arm_button=ttk.Button(buttons,text="ARM",command=arm,state="disabled")
+    arm_button.pack(side="left",padx=6)
     tk.Button(buttons,text="STOP",command=stop,bg="#b91c1c",fg="white",font=("Sans",14,"bold"),width=12).pack(side="left",padx=6)
     ttk.Label(root,textvariable=status,wraplength=720).pack(pady=10)
     ttk.Label(root,text="Shoulder: CH4 = 90 + s; CH5 = 180 − s. STOP holds PWM.",wraplength=720).pack()
