@@ -3,7 +3,7 @@ import json
 import math
 import socket
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, messagebox
 
 JOINTS=[("base","Base", (6,)),("shoulder","Shoulder",(4,5)),
         ("elbow","Elbow",(3,)),("wrist_pitch","Wrist pitch",(2,)),
@@ -23,7 +23,6 @@ def main():
     root.title("IRIS | Manual control")
     root.geometry("780x610")
     status=tk.StringVar(value="Connecting...")
-    confirmed=tk.BooleanVar(value=False)
     values={}
     scales={}
     current={}
@@ -76,7 +75,7 @@ def main():
                 values[name].set((lo+hi)/2)
             connected=True
             enable("normal")
-            status.set("Set sliders to the actual supported starting pose. Confirm and press ARM once.")
+            status.set("Set sliders to the actual supported starting pose. Press ARM once.")
         except Exception as e:
             status.set(str(e))
     def send(pose):
@@ -86,7 +85,9 @@ def main():
             raise RuntimeError(a.get("error",str(a)))
     def arm():
         nonlocal armed,current
-        if not connected or stopped or armed or busy or not confirmed.get():return
+        if not connected or stopped or armed or busy:return
+        if not messagebox.askokcancel("Start manual control","Do the sliders match the actual starting pose, with the arm supported, clearance checked and physical cutoff ready?"):
+            return
         pose={name:v.get() for name,v in values.items()}
         if not all(bounds[n][0]<=v<=bounds[n][1] for n,v in pose.items()):return
         try:
@@ -100,7 +101,6 @@ def main():
     def move(name):
         nonlocal busy
         if not armed or stopped or busy:return
-        if not confirmed.get():stop();return
         origin=current[name]
         goal=values[name].get()
         if abs(goal-origin)<0.001:return
@@ -113,7 +113,6 @@ def main():
         def tick():
             nonlocal busy,index
             if stopped or not armed:return
-            if not confirmed.get():stop();return
             t=index/count
             f=t**3*(10-15*t+6*t*t)
             angle=origin+(goal-origin)*f
@@ -134,7 +133,6 @@ def main():
     for name,scale in scales.items():
         scale.bind("<ButtonRelease-1>",lambda event,n=name:move(n))
         scale.bind("<KeyRelease>",lambda event,n=name:move(n))
-    ttk.Checkbutton(root,text="Starting pose matches sliders; arm supported, clearance and cutoff checked",variable=confirmed).pack(pady=6)
     buttons=ttk.Frame(root)
     buttons.pack(pady=8)
     ttk.Button(buttons,text="CONNECT",command=connect).pack(side="left",padx=6)
