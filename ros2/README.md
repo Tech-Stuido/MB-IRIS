@@ -1,9 +1,10 @@
-# MB-IRIS ROS 2 digital model
-Build on Dell with ROS 2 Lyrical sourced:
+# MB-IRIS digital model
+On Dell:
 ```sh
 cd ~/MB-IRIS
-colcon --log-base /tmp/iris-ros-log build --base-paths ros2 --build-base /tmp/iris-ros-build --install-base ~/iris_ros2_ws/install --packages-select iris_description
-source ~/iris_ros2_ws/install/setup.bash
+source /opt/ros/lyrical/setup.bash
+colcon build --base-paths ros2 --packages-select iris_description
+source install/setup.bash
 ros2 launch iris_description display.launch.py
 ```
-This visualization uses the existing IRIS URDF. It does not connect to the Pi or drive motors. The dimensions, axes and joint limits are provisional. Existing gripper visualization is a simplified rotating link, not a modeled jaw mechanism. Physical mapping, collision geometry, MoveIt configuration and marker pose estimation are future integration steps.
+The refined model is installed from iris_description/urdf. It uses aligned primitive geometry, collision geometry, a two-finger mimic gripper and isolated ROS topics under /iris_model. Close older launch sessions before starting. No physical controller is connected. Dimensions, axes, gripper linkage and joint limits are provisional visualization assumptions, not measured physical geometry or verified operating limits. MoveIt integration remains pending.
