@@ -3,6 +3,8 @@
 import argparse
 import math
 import time
+from pathlib import Path
+from collections import deque
 import cv2
 import numpy as np
 import rclpy
@@ -80,7 +82,7 @@ def target_xy(found):
     if not (math.isfinite(x) and math.isfinite(y) and .08<=x<=.38 and -.15<=y<=.15):return None
     return np.array([x,y])
 
-def color_target(frame,color,previous=None):
+def color_target(frame,color,previous=None,workspace=None):
     hsv=cv2.cvtColor(frame,cv2.COLOR_BGR2HSV)
     ranges={"red":[((0,110,80),(10,255,255)),((170,110,80),(179,255,255))],
             "green":[((38,100,65),(85,255,255))],
@@ -93,13 +95,15 @@ def color_target(frame,color,previous=None):
     mask=cv2.morphologyEx(mask,cv2.MORPH_OPEN,kernel)
     mask=cv2.morphologyEx(mask,cv2.MORPH_CLOSE,kernel)
     h,w=mask.shape
-    # Approximate virtual workspace; not a calibrated camera-to-robot transform.
-    left,right=int(.15*w),int(.85*w)
-    top,bottom=int(.20*h),int(.90*h)
-    roi=np.zeros_like(mask)
-    roi[top:bottom,left:right]=mask[top:bottom,left:right]
+    if workspace is None:return None
+    polygon=np.zeros_like(mask)
+    cv2.fillConvexPoly(polygon,np.asarray(workspace,np.int32),255)
+    roi=cv2.bitwise_and(mask,polygon)
+    H=cv2.getPerspectiveTransform(np.float32(workspace),np.float32(list(REF.values())))
+    def project(u,v):
+        return cv2.perspectiveTransform(np.float32([[[u,v]]]),H)[0,0].astype(float)
     contours,_=cv2.findContours(roi,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
-    cv2.rectangle(frame,(left,top),(right,bottom),(220,220,220),1)
+    cv2.polylines(frame,[np.asarray(workspace,np.int32)],True,(220,220,220),1)
     valid=[c for c in contours if 500<=cv2.contourArea(c)<=.25*w*h]
     if not valid:return None
     if previous is not None:
@@ -107,7 +111,7 @@ def color_target(frame,color,previous=None):
             m=cv2.moments(c)
             if m["m00"]<=0:return float("inf")
             u,v=m["m10"]/m["m00"],m["m01"]/m["m00"]
-            p=np.array([.12+.22*(bottom-v)/(bottom-top),.12-.24*(u-left)/(right-left)])
+            p=project(u,v)
             return float(np.linalg.norm(p-previous))
         c=min(valid,key=distance)
         if distance(c)>.065:return None
@@ -118,9 +122,8 @@ def color_target(frame,color,previous=None):
     x0,y0,bw,bh=cv2.boundingRect(c)
     cv2.rectangle(frame,(x0,y0),(x0+bw,y0+bh),(0,255,0),2)
     cv2.circle(frame,(int(u),int(v)),5,(0,255,0),-1)
-    # Camera image top is farther away, image right is robot's right (-Y).
-    return np.array([.12+.22*(bottom-v)/(bottom-top),
-                     .12-.24*(u-left)/(right-left)])
+    point=project(u,v)
+    return point if np.all(np.isfinite(point)) and .08<=point[0]<=.38 and -.15<=point[1]<=.15 else None
 
 def main():
     parser=argparse.ArgumentParser()
@@ -141,61 +144,95 @@ def main():
     pub=node.create_publisher(JointState,"/iris_model/joint_states",10)
     q=HOME.copy()
     stable=None
-    samples=0
+    history=deque(maxlen=9)
     missing=0
-    goal=None
+    trajectory=None
     planned_xy=None
     last_plan=0.
     following=True
-    last=time.monotonic()
+    points=[]
+    workspace=None
+    mapping=Path.home()/'.config/mb-iris/table_mapping.npz'
+    window='IRIS Camera'
+    cv2.namedWindow(window)
+    def click(event,x,y,flags,param):
+        nonlocal workspace,trajectory,planned_xy
+        if args.mode!='color' or event!=cv2.EVENT_LBUTTONDOWN or workspace is not None:return
+        points.append((x,y))
+        if len(points)==4:
+            p=np.float32(points)
+            if cv2.isContourConvex(p.astype(np.int32).reshape(-1,1,2)) and abs(cv2.contourArea(p))>2000:
+                workspace=p
+                mapping.parent.mkdir(parents=True,exist_ok=True)
+                np.savez(mapping,points=p,camera=args.camera,size=frame.shape[:2])
+            else:points.clear()
+            trajectory=None
+            planned_xy=None
+    cv2.setMouseCallback(window,click)
+    first=True
     try:
         while rclpy.ok():
             ok,frame=camera.read()
             if not ok:break
             now=time.monotonic()
-            dt=min(.08,max(0.,now-last))
-            last=now
+            if first:
+                first=False
+                if args.mode=="color" and mapping.exists():
+                    try:
+                        with np.load(mapping,allow_pickle=False) as saved:
+                            p=saved["points"]
+                            if (int(saved["camera"])==args.camera and tuple(saved["size"])==frame.shape[:2]
+                                and p.shape==(4,2) and np.all(np.isfinite(p))
+                                and np.all(p>=0) and np.all(p<np.array([frame.shape[1],frame.shape[0]]))
+                                and cv2.isContourConvex(p.astype(np.int32).reshape(-1,1,2))
+                                and abs(cv2.contourArea(p))>2000):
+                                workspace=p.astype(np.float32)
+                    except (OSError,ValueError,KeyError):pass
             if args.mode=="color":
-                xy=color_target(frame,args.color,stable if missing<8 else None)
-                status="Show a "+args.color+" object inside the rectangle"
+                xy=color_target(frame,args.color,stable if missing<8 else None,workspace)
+                status="Show a "+args.color+" object"
+                if workspace is None:
+                    labels=["near right","far right","far left","near left"]
+                    status="Click table corner: "+labels[len(points)]
+                    for i,p in enumerate(points):
+                        cv2.circle(frame,p,5,(0,255,255),-1)
+                        cv2.putText(frame,str(i+1),p,cv2.FONT_HERSHEY_SIMPLEX,.5,(0,255,255),1)
             else:
                 xy=target_xy(detect(detector,frame))
                 status="Show reference tags 0-3 and target 4"
             if xy is None:
                 missing+=1
-                samples=0
-                goal=None
+                history.clear()
+                trajectory=None
                 planned_xy=None
                 if missing>=8:stable=None
             else:
                 missing=0
-                if stable is None:
-                    stable=xy.copy()
-                    samples=1
-                else:
-                    error=xy-stable
-                    # Filter camera noise; retain the target identity through short dropouts.
-                    stable+=.20*error
-                    samples+=1
-                status=f"{'Approx.' if args.mode=='color' else 'Target'} X={stable[0]*100:.1f} Y={stable[1]*100:.1f} cm"
-                if following and samples>=5:
-                    changed=planned_xy is None or np.linalg.norm(stable-planned_xy)>.012
-                    if changed and now-last_plan>=.25:
+                history.append(xy)
+                stable=np.median(np.asarray(history),axis=0)
+                status=f"Table X={stable[0]*100:.1f} Y={stable[1]*100:.1f} cm"
+                settled=len(history)==history.maxlen and np.max(np.linalg.norm(np.asarray(history)-stable,axis=1))<.012
+                if following:
+                    if trajectory is not None:
+                        origin,goal,started,duration=trajectory
+                        t=min(1.,(now-started)/duration)
+                        f=t*t*t*(10.-15.*t+6.*t*t)
+                        candidate=origin+(goal-origin)*f
+                        if clearance(candidate):q=candidate
+                        else:trajectory=None
+                        if t>=1.:trajectory=None
+                        status+=" | moving"
+                    elif settled and now-last_plan>=.5 and (planned_xy is None or np.linalg.norm(stable-planned_xy)>.015):
                         last_plan=now
-                        goal=solve(*stable,.08,q)
                         planned_xy=stable.copy()
-                    if goal is not None:
-                        delta=goal-q
-                        # Common interpolation fraction retains the planned joint-space segment.
-                        max_delta=float(np.max(np.abs(delta[:5])))
-                        fraction=min(1.,.35*dt/max(1e-9,max_delta),3.*dt)
-                        next_q=q+fraction*delta
-                        if clearance(next_q):q=next_q
-                        else:goal=None
-                        status+=" | holding" if max_delta<.005 else " | tracking"
-                    else:status+=" | unreachable"
-                elif not following:status+=" | paused"
-                else:status+=" | acquiring"
+                        goal=solve(*stable,.08,q)
+                        if goal is not None:
+                            duration=max(.8,1.875*float(np.max(np.abs(goal[:5]-q[:5])))/.35)
+                            trajectory=(q.copy(),goal,now,duration)
+                            status+=" | planned"
+                        else:status+=" | unreachable"
+                    else:status+=" | waiting for stable target" if not settled else " | holding"
+                else:status+=" | paused"
             msg=JointState()
             msg.header.stamp=node.get_clock().now().to_msg()
             msg.name=NAMES
@@ -203,15 +240,23 @@ def main():
             pub.publish(msg)
             cv2.putText(frame,"IRIS | DIGITAL ARM ONLY",(10,24),cv2.FONT_HERSHEY_SIMPLEX,.6,(255,255,255),2)
             cv2.putText(frame,status,(10,50),cv2.FONT_HERSHEY_SIMPLEX,.48,(0,255,180),1)
-            cv2.putText(frame,"SPACE pause/resume | Q quit",(10,74),cv2.FONT_HERSHEY_SIMPLEX,.5,(255,255,255),1)
+            cv2.putText(frame,"SPACE pause | R reset table | Q quit",(10,74),cv2.FONT_HERSHEY_SIMPLEX,.5,(255,255,255),1)
             cv2.imshow("IRIS Camera",frame)
             key=cv2.waitKey(1)&255
             if key in (ord("q"),27):break
             if key==32:
                 following=not following
-                goal=None
+                trajectory=None
                 planned_xy=None
-                samples=0
+                history.clear()
+            if key==ord("r") and args.mode=="color":
+                workspace=None
+                points.clear()
+                history.clear()
+                stable=None
+                trajectory=None
+                planned_xy=None
+                mapping.unlink(missing_ok=True)
             rclpy.spin_once(node,timeout_sec=0)
     finally:
         camera.release()
