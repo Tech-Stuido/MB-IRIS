@@ -33,6 +33,10 @@ HARDWARE_ENABLED = os.environ.get("IRIS_ENABLE_HARDWARE", "0") == "1"
 CALIBRATION_MODE = os.environ.get("IRIS_CALIBRATION_MODE", "0") == "1"
 COORDINATED_MOTION_ENABLED = os.environ.get("IRIS_ALLOW_COORDINATED_MOTION", "0") == "1"
 CONFIG_PATH = Path(__file__).with_name("servo_calibration.json")
+if os.environ.get("IRIS_USE_ASSEMBLED_PROFILE", "0") == "1":
+    if CALIBRATION_MODE or not COORDINATED_MOTION_ENABLED:
+        raise ValueError("Assembled profile requires normal coordinated mode, not bench mode.")
+    CONFIG_PATH = Path.home()/".config"/"mb-iris"/"arm_calibration.json"
 GRIPPER_PROFILE = Path.home()/".config"/"mb-iris"/"gripper_calibration.json"
 GRIPPER_ONLY = os.environ.get("IRIS_GRIPPER_ONLY", "0") == "1"
 MAX_LINE_BYTES = 4096
