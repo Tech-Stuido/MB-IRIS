@@ -67,11 +67,11 @@ def plan_command(message,current,limits):
 def main():
     root=tk.Tk()
     root.title("IRIS | Gemini arm control")
-    root.geometry("780x620")
-    status=tk.StringVar(value="Connect to calibrated Pi or dry-run controller.")
+    root.geometry("820x680")
+    status=tk.StringVar(value="Checking robot readiness…")
     message=tk.StringVar()
     verified=tk.BooleanVar(value=False)
-    auto=tk.BooleanVar(value=False)
+    auto=tk.BooleanVar(value=True)
     auto_requested=False
     live=False
     ready=False
@@ -102,6 +102,24 @@ def main():
             a=request({"command":"STOP"})
             status.set("STOP latched; PWM held." if a.get("stop_latched") else "STOP not acknowledged; use physical cutoff.")
         except Exception:status.set("STOP not acknowledged; use physical cutoff.")
+    def check_ready():
+        if locked or ready or moving:return
+        try:
+            s=request({"command":"PING"})
+            if not os.environ.get("GEMINI_API_KEY"):
+                status.set("Gemini API key missing in this terminal.")
+            elif s.get("stop_latched"):
+                status.set("STOP latched. Deliberate Pi restart required.")
+            elif s.get("unified_bench") or s.get("calibration_mode"):
+                status.set("Pi connected, but in bench mode. Assembled calibration and normal controller mode required.")
+            elif not s.get("hardware_enabled"):
+                status.set("Pi connected, hardware OFF. This app does not silently simulate movement.")
+            elif not s.get("full_arm_ready") or not s.get("logical_limits") or not s.get("coordinated_motion_enabled"):
+                status.set("Pi connected; assembled calibration or coordinated authorization missing.")
+            else:
+                status.set("Pi and calibration ready. Confirm actual starting pose once before AI motion.")
+        except Exception as e:
+            status.set("Pi connection failed: "+str(e))
     def initialize():
         nonlocal live,ready,pose,limits,pending
         if locked or busy or moving or ready:return
@@ -117,7 +135,7 @@ def main():
                 if set(limits)!=set(JOINTS):
                     raise ValueError("Pi does not provide validated logical joint limits.")
             else:
-                limits={n:[0,90] for n in JOINTS}
+                raise ValueError("Physical hardware disabled; no simulation fallback.")
             start={n:v.get() for n,v in sliders.items()}
             for n,v in start.items():
                 if not math.isfinite(v) or not limits[n][0]<=v<=limits[n][1]:
@@ -130,11 +148,15 @@ def main():
             ready=True
             status.set(("LIVE" if live else "DRY RUN")+" initialized. Request a single small joint movement.")
         except Exception as e:
+            status.set("Initialization failed: "+str(e))
             stop()
             status.set("Initialization locked: "+str(e))
     def propose():
         nonlocal busy,pending,auto_requested
-        if not ready or locked or moving or busy:return
+        if not ready:
+            check_ready()
+            return
+        if locked or moving or busy:return
         if live and not verified.get():stop();return
         msg=message.get().strip()
         if not 1<=len(msg)<=300:return
@@ -198,7 +220,8 @@ def main():
                 status.set("Motion locked: "+str(e))
         tick()
     ttk.Checkbutton(root,text="Actual pose matches entries; assembled limits reviewed; arm supported; cutoff ready",variable=verified).pack(pady=5)
-    ttk.Button(root,text="INITIALIZE",command=initialize).pack()
+    ttk.Button(root,text="CHECK ROBOT CONNECTION",command=check_ready).pack()
+    ttk.Button(root,text="ARM SESSION (one-time setup)",command=initialize).pack()
     ttk.Checkbutton(root,text="Automatically execute validated single-joint commands (supervised session)",variable=auto).pack(pady=4)
     entry=ttk.Entry(root,textvariable=message,width=85)
     entry.pack(pady=12)
@@ -212,6 +235,7 @@ def main():
         root.destroy()
     root.protocol("WM_DELETE_WINDOW",close)
     root.after(100,poll)
+    root.after(150,check_ready)
     root.mainloop()
 
 if __name__=="__main__":
