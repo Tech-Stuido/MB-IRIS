@@ -206,6 +206,7 @@ def set_angle(channel: int, angle: float) -> dict[str, Any]:
 
 def set_angles(angles: dict[str, Any]) -> dict[str, Any]:
     """Validate a coordinated multi-joint target completely before writing PWM."""
+    global STOP_LATCHED
     if STOP_LATCHED:
         raise PermissionError("STOP is latched. Restart the Pi controller deliberately before issuing more commands.")
     if not isinstance(angles, dict) or not angles:
@@ -225,6 +226,10 @@ def set_angles(angles: dict[str, Any]) -> dict[str, Any]:
         raise PermissionError("Coordinated motion is locked until calibration review.")
     if not all_arm_channels_calibrated():
         raise PermissionError("Coordinated motion is locked until all seven servo channels are calibrated.")
+    if not logical_limits():
+        raise PermissionError("Shoulder calibration must preserve the verified opposite-direction mapping.")
+    if (4 in normalized or 5 in normalized) and (4 not in normalized or 5 not in normalized or normalized[4]!=normalized[5]):
+        raise ValueError("Both shoulder motors require the same logical target in one frame.")
     # Build and validate the entire PWM plan before changing any channel.
     pwm_plan: dict[int, int] = {}
     for channel, angle in normalized.items():
@@ -243,8 +248,12 @@ def set_angles(angles: dict[str, Any]) -> dict[str, Any]:
         pwm_plan[channel] = pulse_to_duty_cycle(pulse_us)
     if pca is None:
         raise RuntimeError("PCA9685 hardware is not initialized.")
-    for channel, duty_cycle in pwm_plan.items():
-        pca.channels[channel].duty_cycle = duty_cycle
+    try:
+        for channel, duty_cycle in pwm_plan.items():
+            pca.channels[channel].duty_cycle = duty_cycle
+    except Exception:
+        STOP_LATCHED = True
+        raise
     return response("moved", channels=normalized, hardware_moved=True)
 
 def all_arm_channels_calibrated() -> bool:
@@ -270,6 +279,19 @@ def all_arm_channels_calibrated() -> bool:
         if item.get("pulse_direction", "increasing") not in ("increasing", "decreasing"):
             return False
     return True
+
+
+def logical_limits():
+    if not all_arm_channels_calibrated():
+        return {}
+    names = {"gripper":0,"wrist_rotation":1,"wrist_pitch":2,"elbow":3,"shoulder":4,"base":6}
+    a,b=CHANNELS["4"],CHANNELS["5"]
+    if (a.get("pulse_direction","increasing")!="increasing" or b.get("pulse_direction")!="decreasing"
+            or a["angle_min"]!=b["angle_min"] or a["angle_max"]!=b["angle_max"]
+            or abs(a["pulse_min_us"]+b["pulse_max_us"]-3500)>0.01
+            or abs(a["pulse_max_us"]+b["pulse_min_us"]-3500)>0.01):
+        return {}
+    return {name:[CHANNELS[str(ch)]["angle_min"],CHANNELS[str(ch)]["angle_max"]] for name,ch in names.items()}
 
 
 def calibration_jog(channel: int, pulse_us: float) -> dict[str, Any]:
@@ -458,6 +480,7 @@ def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
                 if isinstance(cfg, dict) and cfg.get("enabled") is True
             ],
             full_arm_ready=all_arm_channels_calibrated(),
+            logical_limits=logical_limits(),
             gripper_only_ready=gripper_ready(),
             gripper_wizard_ready=wizard_ready(),
             gripper_wizard_pulse=GRIPPER_WIZARD_PULSE,
@@ -553,6 +576,8 @@ def _handle_command(command: dict[str, Any]) -> dict[str, Any]:
             )
         channel = int(command["channel"])
         angle = float(command["angle"])
+        if HARDWARE_ENABLED and channel in (4,5):
+            raise PermissionError("Use paired SET_ANGLES for shoulder.")
         return set_angle(channel, angle)
 
     if action == "SET_ANGLES":
