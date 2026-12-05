@@ -13,11 +13,14 @@ def generate_launch_description():
             ("/robot_description","/iris_model/robot_description")]
     return LaunchDescription([
         DeclareLaunchArgument("camera",default_value="0"),
+        DeclareLaunchArgument("mode",default_value="color"),
+        DeclareLaunchArgument("color",default_value="red"),
         Node(package="robot_state_publisher",executable="robot_state_publisher",
              namespace="iris_model",parameters=[{"robot_description":model,"publish_frequency":30.0}],
              remappings=remaps,output="screen"),
         Node(package="rviz2",executable="rviz2",namespace="iris_model",
              remappings=remaps,arguments=["-d",str(share/"rviz"/"iris.rviz")],output="screen"),
         Node(package="iris_description",executable="marker_follow.py",
-             arguments=["--camera",LaunchConfiguration("camera")],output="screen"),
+             arguments=["--camera",LaunchConfiguration("camera"),
+                        "--mode",LaunchConfiguration("mode"),"--color",LaunchConfiguration("color")],output="screen"),
     ])
