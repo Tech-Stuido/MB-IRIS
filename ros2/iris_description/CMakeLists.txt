@@ -1,6 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
 project(iris_description)
 find_package(ament_cmake REQUIRED)
-install(DIRECTORY launch rviz DESTINATION share/${PROJECT_NAME})
-install(FILES ../../files/iris_arm.urdf DESTINATION share/${PROJECT_NAME}/urdf)
+install(DIRECTORY launch rviz urdf DESTINATION share/${PROJECT_NAME})
 ament_package()
