@@ -71,6 +71,8 @@ def main():
     status=tk.StringVar(value="Connect to calibrated Pi or dry-run controller.")
     message=tk.StringVar()
     verified=tk.BooleanVar(value=False)
+    auto=tk.BooleanVar(value=False)
+    auto_requested=False
     live=False
     ready=False
     locked=False
@@ -131,12 +133,13 @@ def main():
             stop()
             status.set("Initialization locked: "+str(e))
     def propose():
-        nonlocal busy,pending
+        nonlocal busy,pending,auto_requested
         if not ready or locked or moving or busy:return
         if live and not verified.get():stop();return
         msg=message.get().strip()
         if not 1<=len(msg)<=300:return
         busy=True
+        auto_requested=auto.get()
         pending=None
         snapshot=pose.copy()
         bounds={n:list(v) for n,v in limits.items()}
@@ -155,6 +158,8 @@ def main():
                 if token==generation and not locked:
                     pending=p
                     status.set(error or "Proposed: "+json.dumps(p)+". Press EXECUTE to confirm.")
+                    if p is not None and not error and auto_requested and auto.get():
+                        execute()
         except queue.Empty:pass
         root.after(100,poll)
     def execute():
@@ -194,8 +199,11 @@ def main():
         tick()
     ttk.Checkbutton(root,text="Actual pose matches entries; assembled limits reviewed; arm supported; cutoff ready",variable=verified).pack(pady=5)
     ttk.Button(root,text="INITIALIZE",command=initialize).pack()
-    ttk.Entry(root,textvariable=message,width=85).pack(pady=12)
-    ttk.Button(root,text="PLAN",command=propose).pack()
+    ttk.Checkbutton(root,text="Automatically execute validated single-joint commands (supervised session)",variable=auto).pack(pady=4)
+    entry=ttk.Entry(root,textvariable=message,width=85)
+    entry.pack(pady=12)
+    entry.bind("<Return>",lambda event:propose())
+    ttk.Button(root,text="SEND COMMAND",command=propose).pack()
     ttk.Button(root,text="EXECUTE",command=execute).pack(pady=5)
     tk.Button(root,text="STOP",command=stop,bg="#b91c1c",fg="white",width=22).pack(pady=5)
     ttk.Label(root,textvariable=status,wraplength=740).pack(pady=8)
