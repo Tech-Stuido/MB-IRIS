@@ -18,7 +18,9 @@ def generate_launch_description():
              parameters=[{"rate": 30, "zeros.shoulder": 0.85,
                           "zeros.elbow": -0.5, "zeros.gripper_joint": 0.012}],
              output="screen"),
-        Node(package="rviz2", executable="rviz2", namespace="iris_model",
+        Node(additional_env={"LIBGL_ALWAYS_SOFTWARE": "1", "GALLIUM_DRIVER": "llvmpipe",
+                              "QT_QPA_PLATFORM": "xcb", "QT_XCB_GL_INTEGRATION": "xcb_glx"},
+             package="rviz2", executable="rviz2", namespace="iris_model",
              remappings=remaps, arguments=["-d", str(share / "rviz" / "iris.rviz")],
              output="screen"),
     ])
