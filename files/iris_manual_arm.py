@@ -38,7 +38,7 @@ def main():
         v=tk.DoubleVar(value=45)
         values[name]=v
         ttk.Label(panel,text=label+"  CH"+"/".join(map(str,channels)),font=("Sans",12)).grid(row=row,column=0,sticky="w",pady=6)
-        scale=tk.Scale(panel,from_=0,to=90,resolution=0.5,orient="horizontal",length=480,variable=v,state="normal")
+        scale=tk.Scale(panel,from_=0,to=90,resolution=0.5,orient="horizontal",length=480,variable=v,state="disabled")
         scale.grid(row=row,column=1,sticky="ew")
         scales[name]=scale
     panel.columnconfigure(1,weight=1)
@@ -60,7 +60,7 @@ def main():
         if armed or stopped or busy:return
         connected=False
         arm_button.configure(state="disabled")
-        enable("normal")
+        enable("disabled")
         try:
             a=request({"command":"PING"})
             if a.get("stop_latched"):raise ValueError("STOP latched. Restart Pi deliberately.")
@@ -79,7 +79,7 @@ def main():
             enable("normal")
             status.set("Set sliders to the actual supported starting pose. Press ARM once.")
         except Exception as e:
-            status.set("PREVIEW ONLY — "+str(e))
+            status.set("Physical control unavailable: "+str(e))
     def send(pose):
         frame={str(ch):round(pose[name],3) for name,_,channels in JOINTS if name in pose for ch in channels}
         a=request({"command":"SET_ANGLES","angles":frame})
@@ -102,10 +102,7 @@ def main():
             status.set("Arm failed; motion locked: "+str(e))
     def move(name):
         nonlocal busy
-        if stopped or busy:return
-        if not armed:
-            if not connected:status.set("PREVIEW ONLY — "+name.replace("_"," ").title()+": "+str(values[name].get())+"°; no hardware command sent.")
-            return
+        if not armed or stopped or busy:return
         origin=current[name]
         goal=values[name].get()
         if abs(goal-origin)<0.001:return
