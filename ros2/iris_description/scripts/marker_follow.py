@@ -80,7 +80,7 @@ def target_xy(found):
     if not (math.isfinite(x) and math.isfinite(y) and .08<=x<=.38 and -.15<=y<=.15):return None
     return np.array([x,y])
 
-def color_target(frame,color):
+def color_target(frame,color,previous=None):
     hsv=cv2.cvtColor(frame,cv2.COLOR_BGR2HSV)
     ranges={"red":[((0,110,80),(10,255,255)),((170,110,80),(179,255,255))],
             "green":[((38,100,65),(85,255,255))],
@@ -102,7 +102,16 @@ def color_target(frame,color):
     cv2.rectangle(frame,(left,top),(right,bottom),(220,220,220),1)
     valid=[c for c in contours if 500<=cv2.contourArea(c)<=.25*w*h]
     if not valid:return None
-    c=max(valid,key=cv2.contourArea)
+    if previous is not None:
+        def distance(c):
+            m=cv2.moments(c)
+            if m["m00"]<=0:return float("inf")
+            u,v=m["m10"]/m["m00"],m["m01"]/m["m00"]
+            p=np.array([.12+.22*(bottom-v)/(bottom-top),.12-.24*(u-left)/(right-left)])
+            return float(np.linalg.norm(p-previous))
+        c=min(valid,key=distance)
+        if distance(c)>.065:return None
+    else:c=max(valid,key=cv2.contourArea)
     m=cv2.moments(c)
     if m["m00"]<=0:return None
     u,v=m["m10"]/m["m00"],m["m01"]/m["m00"]
@@ -124,6 +133,7 @@ def main():
         detector=cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50),cv2.aruco.DetectorParameters())
     camera=cv2.VideoCapture(args.camera)
     if not camera.isOpened():raise SystemExit("Cannot open camera. Try --camera 1.")
+    camera.set(cv2.CAP_PROP_BUFFERSIZE,1)
     camera.set(cv2.CAP_PROP_FRAME_WIDTH,640)
     camera.set(cv2.CAP_PROP_FRAME_HEIGHT,480)
     rclpy.init(args=[])
@@ -132,6 +142,10 @@ def main():
     q=HOME.copy()
     stable=None
     samples=0
+    missing=0
+    goal=None
+    planned_xy=None
+    last_plan=0.
     following=True
     last=time.monotonic()
     try:
@@ -142,31 +156,46 @@ def main():
             dt=min(.08,max(0.,now-last))
             last=now
             if args.mode=="color":
-                xy=color_target(frame,args.color)
+                xy=color_target(frame,args.color,stable if missing<8 else None)
                 status="Show a "+args.color+" object inside the rectangle"
             else:
                 xy=target_xy(detect(detector,frame))
                 status="Show reference tags 0-3 and target 4"
             if xy is None:
-                stable=None
+                missing+=1
                 samples=0
+                goal=None
+                planned_xy=None
+                if missing>=8:stable=None
             else:
-                if stable is None or np.linalg.norm(xy-stable)>.025:
-                    stable=xy
+                missing=0
+                if stable is None:
+                    stable=xy.copy()
                     samples=1
                 else:
-                    stable=.8*stable+.2*xy
+                    error=xy-stable
+                    # Filter camera noise; retain the target identity through short dropouts.
+                    stable+=.20*error
                     samples+=1
-                status=f"{'Virtual' if args.mode=='color' else 'Target'} X={stable[0]*100:.1f} Y={stable[1]*100:.1f} cm"
-                if following and samples>=3:
-                    goal=solve(*stable,.08,q)
+                status=f"{'Approx.' if args.mode=='color' else 'Target'} X={stable[0]*100:.1f} Y={stable[1]*100:.1f} cm"
+                if following and samples>=5:
+                    changed=planned_xy is None or np.linalg.norm(stable-planned_xy)>.012
+                    if changed and now-last_plan>=.25:
+                        last_plan=now
+                        goal=solve(*stable,.08,q)
+                        planned_xy=stable.copy()
                     if goal is not None:
                         delta=goal-q
-                        fraction=min(1.,.5*dt/max(1e-9,float(np.max(np.abs(delta[:5])))))
-                        q+=fraction*delta
-                        status+=" | following approach"
-                    else:status+=" | no feasible approach"
+                        # Common interpolation fraction retains the planned joint-space segment.
+                        max_delta=float(np.max(np.abs(delta[:5])))
+                        fraction=min(1.,.35*dt/max(1e-9,max_delta),3.*dt)
+                        next_q=q+fraction*delta
+                        if clearance(next_q):q=next_q
+                        else:goal=None
+                        status+=" | holding" if max_delta<.005 else " | tracking"
+                    else:status+=" | unreachable"
                 elif not following:status+=" | paused"
+                else:status+=" | acquiring"
             msg=JointState()
             msg.header.stamp=node.get_clock().now().to_msg()
             msg.name=NAMES
@@ -178,7 +207,11 @@ def main():
             cv2.imshow("IRIS Camera",frame)
             key=cv2.waitKey(1)&255
             if key in (ord("q"),27):break
-            if key==32:following=not following
+            if key==32:
+                following=not following
+                goal=None
+                planned_xy=None
+                samples=0
             rclpy.spin_once(node,timeout_sec=0)
     finally:
         camera.release()
