@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline ArUco tabletop tracking and analytic IK for the digital IRIS only."""
+"""Offline color or ArUco tracking and analytic IK for the digital IRIS only."""
 import argparse
 import math
 import time
@@ -80,11 +80,48 @@ def target_xy(found):
     if not (math.isfinite(x) and math.isfinite(y) and .08<=x<=.38 and -.15<=y<=.15):return None
     return np.array([x,y])
 
+def color_target(frame,color):
+    hsv=cv2.cvtColor(frame,cv2.COLOR_BGR2HSV)
+    ranges={"red":[((0,110,80),(10,255,255)),((170,110,80),(179,255,255))],
+            "green":[((38,100,65),(85,255,255))],
+            "blue":[((95,110,65),(135,255,255))],
+            "yellow":[((19,120,100),(35,255,255))]}
+    mask=np.zeros(frame.shape[:2],dtype=np.uint8)
+    for lo,hi in ranges[color]:
+        mask=cv2.bitwise_or(mask,cv2.inRange(hsv,np.array(lo),np.array(hi)))
+    kernel=np.ones((5,5),np.uint8)
+    mask=cv2.morphologyEx(mask,cv2.MORPH_OPEN,kernel)
+    mask=cv2.morphologyEx(mask,cv2.MORPH_CLOSE,kernel)
+    h,w=mask.shape
+    # Approximate virtual workspace; not a calibrated camera-to-robot transform.
+    left,right=int(.15*w),int(.85*w)
+    top,bottom=int(.20*h),int(.90*h)
+    roi=np.zeros_like(mask)
+    roi[top:bottom,left:right]=mask[top:bottom,left:right]
+    contours,_=cv2.findContours(roi,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
+    cv2.rectangle(frame,(left,top),(right,bottom),(220,220,220),1)
+    valid=[c for c in contours if 500<=cv2.contourArea(c)<=.25*w*h]
+    if not valid:return None
+    c=max(valid,key=cv2.contourArea)
+    m=cv2.moments(c)
+    if m["m00"]<=0:return None
+    u,v=m["m10"]/m["m00"],m["m01"]/m["m00"]
+    x0,y0,bw,bh=cv2.boundingRect(c)
+    cv2.rectangle(frame,(x0,y0),(x0+bw,y0+bh),(0,255,0),2)
+    cv2.circle(frame,(int(u),int(v)),5,(0,255,0),-1)
+    # Camera image top is farther away, image right is robot's right (-Y).
+    return np.array([.12+.22*(bottom-v)/(bottom-top),
+                     .12-.24*(u-left)/(right-left)])
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--camera",type=int,default=0)
+    parser.add_argument("--mode",choices=["color","markers"],default="color")
+    parser.add_argument("--color",choices=["red","green","blue","yellow"],default="red")
     args=parser.parse_args()
-    detector=cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50),cv2.aruco.DetectorParameters())
+    detector=None
+    if args.mode=="markers":
+        detector=cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50),cv2.aruco.DetectorParameters())
     camera=cv2.VideoCapture(args.camera)
     if not camera.isOpened():raise SystemExit("Cannot open camera. Try --camera 1.")
     camera.set(cv2.CAP_PROP_FRAME_WIDTH,640)
@@ -104,9 +141,12 @@ def main():
             now=time.monotonic()
             dt=min(.08,max(0.,now-last))
             last=now
-            found=detect(detector,frame)
-            xy=target_xy(found)
-            status="Show reference tags 0-3 and target 4"
+            if args.mode=="color":
+                xy=color_target(frame,args.color)
+                status="Show a "+args.color+" object inside the rectangle"
+            else:
+                xy=target_xy(detect(detector,frame))
+                status="Show reference tags 0-3 and target 4"
             if xy is None:
                 stable=None
                 samples=0
@@ -117,11 +157,13 @@ def main():
                 else:
                     stable=.8*stable+.2*xy
                     samples+=1
-                status=f"Target X={stable[0]*100:.1f} Y={stable[1]*100:.1f} cm"
+                status=f"{'Virtual' if args.mode=='color' else 'Target'} X={stable[0]*100:.1f} Y={stable[1]*100:.1f} cm"
                 if following and samples>=3:
                     goal=solve(*stable,.08,q)
                     if goal is not None:
-                        q+=np.clip(goal-q,-.5*dt,.5*dt)
+                        delta=goal-q
+                        fraction=min(1.,.5*dt/max(1e-9,float(np.max(np.abs(delta[:5])))))
+                        q+=fraction*delta
                         status+=" | following approach"
                     else:status+=" | no feasible approach"
                 elif not following:status+=" | paused"
