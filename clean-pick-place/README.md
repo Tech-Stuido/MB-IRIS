@@ -1,21 +1,19 @@
-# MB-IRIS clean pick-and-place
-This is an independent application under clean-pick-place/. The old project is unchanged. Only YOLO, calibrated vision, deterministic kinematics and a local 3D workspace belong here. No ROS, LLMs, voice, cloud APIs, or agents.
+# MB-IRIS — minimal YOLO pick-and-place
 
-## Run on Dell
-Use Python 3.11–3.13 and Node/npm. From this directory:
+No 3D workspace, web server, Node.js, ROS 2, MoveIt, LLM, Gemini, or voice control. Use the Dell terminal for object selection and destination entry. The original repository remains unchanged for hardware geometry and calibration reference.
+
+## Run
+From this directory on Dell:
 ```sh
-python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-npm install
 python -m unittest discover -s tests
-python -m uvicorn app:app --host 127.0.0.1 --port 8780
+python run.py --demo
 ```
-Open http://127.0.0.1:8780. Demo mode is explicitly simulated. Select the blue object, then click the plate to set a destination, then Preview. Drag to orbit; scroll to zoom. No camera images are shown in this interface.
+The demo uses a simulated object. All commands are preview-only and never drive a motor. Enter destination X/Y in millimeters, in the robot base frame. Invalid or unreachable paths are rejected.
 
 ## Real camera
-Copy config.example.json to config.json. Supply measured camera intrinsics, distortion coefficients, and the world-to-camera rotation matrix R and translation t in meters. Coordinates are in the robot base frame (Z up; plate at z=0 for the initial geometry). Measure plate boundaries in that frame. Choose a supported YOLO .pt weights file already on disk and set model_path. Define measured object center heights (meters); detections with unknown height are not accepted as pick targets. The model must recognize your chosen objects; generic COCO weights do not detect arbitrary blocks. Change mode to camera, restart, and click Scan. The camera mount and calibration must remain fixed. Validate mapped coordinates against several physically measured reference points before attempting any motion. A monocular bounding-box center is only an approximate grasp point, especially for irregular objects.
+Copy config.example.json to config.json if not already present. Supply measured camera intrinsics, distortion, and world-to-camera rotation R and translation t in meters. Coordinates are in the robot base frame (Z up). Set measured plate bounds and object center heights, the camera index, and a local YOLO .pt weights path. Generic weights may not recognize arbitrary blocks. Run `python run.py` to scan once, select a supported detection by number, and preview a trajectory. Re-run to scan again. Never use guessed camera calibration; verify projected positions against measured reference points. A monocular box center is only an approximate grasp location.
 
-## Geometry and hardware
-The simulation uses the existing files/iris_arm.urdf nominal geometry: shoulder height 110 mm, shoulder-to-elbow (205, -55) mm, forearm 138 mm, nominal straight tool length 157 mm. This assumes wrist roll and gripper articulation do not change the tool-center position; measure the actual TCP and adjust before hardware acceptance. The joint limits are nominal URDF limits, NOT verified physical servo limits.
-Channels: 0 gripper, 1 wrist roll, 2 wrist pitch, 3 elbow, 4 and 5 paired shoulder, 6 base. Existing Pi calibration marks every channel unverified. This first increment has NO motor output or network connection to the Pi. The trajectory preview only checks nominal joint range, workspace bounds and plane clearance, not full collision geometry or motor loads. Never apply its angles directly to the servos. Next hardware step: calibrate each joint and the paired shoulder, measure safe limits and TCP, then qualify an authenticated Pi controller with STOP and staged low-speed movement. No automatic motion on detection. No real movement until a complete plan is validated. Keep existing source, calibration, and hardware safety controls intact.
+## Remaining hardware work
+The nominal model uses files/iris_arm.urdf geometry: shoulder height 110 mm, shoulder-to-elbow (205,-55) mm, forearm 138 mm, straight tool length 157 mm. Actual tool center and joint ranges must be measured. Channels: 0 gripper, 1 wrist roll, 2 wrist pitch, 3 elbow, 4 and 5 paired shoulder, 6 base. The baseline repository has all seven channels unverified. This application deliberately has no motor output yet. Preview checks nominal limits and plate-plane clearance, not complete collisions or motor loads. Calibrate each servo and paired shoulder, validate power and physical reach, then connect the existing Pi controller using its verified calibration, authenticated commands, STOP, bounded speed, and staged physical testing. Never apply nominal IK angles directly to uncalibrated servos.
