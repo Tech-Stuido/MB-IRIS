@@ -1,0 +1,18 @@
+{
+  "mode": "demo",
+  "camera_index": 0,
+  "model_path": null,
+  "camera_matrix": null,
+  "distortion": null,
+  "world_to_camera_R": null,
+  "world_to_camera_t": null,
+  "plate": {
+    "xmin": 0.12,
+    "xmax": 0.3,
+    "ymin": -0.12,
+    "ymax": 0.12,
+    "z": 0
+  },
+  "object_center_heights": {},
+  "confidence": 0.6
+}
