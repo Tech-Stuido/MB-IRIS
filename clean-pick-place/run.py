@@ -9,12 +9,19 @@ ROOT = Path(__file__).resolve().parent
 def main():
     parser = argparse.ArgumentParser(description="MB-IRIS pick-and-place preview")
     parser.add_argument("--demo", action="store_true", help="Use an explicitly simulated object")
+    parser.add_argument("--map", action="store_true", help="Test automatic camera mapping without YOLO weights")
     args = parser.parse_args()
     config_path = ROOT / ("config.example.json" if args.demo else "config.json")
     if not config_path.is_file():
         parser.error("Measured camera config.json is required for real detection; see README.")
     try:
         config = json.loads(config_path.read_text())
+        if args.map:
+            from mapping import capture,auto_map
+            frame,K,dist=capture(config)
+            R,t,error,n=auto_map(frame,K,dist,config)
+            print(f"AUTO MAP OK: {n} corners | {error:.2f} px RMS | motors disabled")
+            return 0
         if args.demo:
             objects = [{"label": "Simulated block", "xyz": [.22, 0., .025], "confidence": 1.}]
         else:

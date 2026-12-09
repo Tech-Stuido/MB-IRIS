@@ -25,7 +25,7 @@ def pixel_to_world(u,v,height,K,dist,R,t):
 class Vision:
     def __init__(self, config):
         self.c=config
-        required=("model_path","camera_matrix","distortion","world_to_camera_R","world_to_camera_t")
+        required=("model_path","intrinsics_file","board_origin_mm","board_yaw_deg")
         if any(config.get(k) is None for k in required):
             raise ValueError("Missing measured camera calibration or local YOLO weights")
         p=Path(config["model_path"])
@@ -35,13 +35,10 @@ class Vision:
         self.model=YOLO(str(p))
 
     def scan(self):
-        import cv2
-        cap=cv2.VideoCapture(self.c["camera_index"])
-        try:
-            ok,frame=cap.read()
-            if not ok: raise ValueError("Camera unavailable")
-        finally:
-            cap.release()
+        from mapping import capture,auto_map
+        frame,K,dist=capture(self.c)
+        R,t,error,n=auto_map(frame,K,dist,self.c)
+        print(f"Auto mapped: {n} corners | {error:.2f} px RMS")
         result=self.model.predict(frame,conf=self.c["confidence"],verbose=False,device="cpu")[0]
         objects=[]
         p=self.c["plate"]
@@ -50,8 +47,7 @@ class Vision:
             h=self.c["object_center_heights"].get(label)
             if h is None or not (0<h<.2): continue
             x1,y1,x2,y2=box.xyxy[0].tolist()
-            xyz=pixel_to_world((x1+x2)/2,(y1+y2)/2,p["z"]+h,self.c["camera_matrix"],
-                  self.c["distortion"],self.c["world_to_camera_R"],self.c["world_to_camera_t"])
+            xyz=pixel_to_world((x1+x2)/2,(y1+y2)/2,p["z"]+h,K,dist,R,t)
             if p["xmin"]<=xyz[0]<=p["xmax"] and p["ymin"]<=xyz[1]<=p["ymax"]:
                 objects.append({"id":str(len(objects)), "label":label, "xyz":xyz,
                                 "confidence":float(box.conf.item())})

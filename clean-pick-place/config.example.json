@@ -14,5 +14,8 @@
     "z": 0
   },
   "object_center_heights": {},
-  "confidence": 0.6
+  "confidence": 0.6,
+  "intrinsics_file": null,
+  "board_origin_mm": null,
+  "board_yaw_deg": null
 }
