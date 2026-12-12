@@ -5,6 +5,7 @@ Only an explicitly selected object class is eligible; ambiguous detections hold.
 """
 import os
 import threading
+from functools import lru_cache
 from pathlib import Path
 import cv2
 import numpy as np
@@ -13,6 +14,7 @@ _LOCK=threading.Lock()
 _MODEL=None
 WEIGHTS=Path(os.environ.get("IRIS_YOLO_WEIGHTS",str(Path.home()/".config/mb-iris/yolo11n.pt")))
 
+@lru_cache(maxsize=4)
 def detect(data):
     global _MODEL
     if not WEIGHTS.is_file():

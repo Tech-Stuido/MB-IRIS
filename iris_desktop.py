@@ -22,7 +22,7 @@ if ss -H -ltn 'sport = :8766' | grep -q .; then
  echo 'Existing controller retained.'
 else
  mkdir -p "$HOME/.local/state/mb-iris"
- nohup env IRIS_ENABLE_HARDWARE=1 IRIS_CALIBRATION_MODE=1 IRIS_CALIBRATION_CHANNEL=2 IRIS_ALLOW_COORDINATED_MOTION=0 .venv/bin/python pi/iris_pca9685_server.py >"$HOME/.local/state/mb-iris/controller.log" 2>&1 </dev/null &
+ nohup env IRIS_ENABLE_HARDWARE=1 IRIS_CALIBRATION_MODE=0 IRIS_CALIBRATION_CHANNEL=0 IRIS_GRIPPER_ONLY=1 IRIS_ALLOW_COORDINATED_MOTION=0 .venv/bin/python pi/iris_pca9685_server.py >"$HOME/.local/state/mb-iris/controller.log" 2>&1 </dev/null &
  sleep 2
 fi
 """

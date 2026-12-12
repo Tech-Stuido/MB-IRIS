@@ -134,7 +134,7 @@ if [ ! -x .venv/bin/python ]; then
 fi
 mkdir -p "$HOME/.local/state/mb-iris"
 # Start only when port is unused. No automatic servo movement or STOP reset.
-nohup env IRIS_ENABLE_HARDWARE=1 IRIS_CALIBRATION_MODE=1 IRIS_CALIBRATION_CHANNEL=2 IRIS_ALLOW_COORDINATED_MOTION=0 \
+nohup env IRIS_ENABLE_HARDWARE=1 IRIS_CALIBRATION_MODE=0 IRIS_CALIBRATION_CHANNEL=0 IRIS_GRIPPER_ONLY=1 IRIS_ALLOW_COORDINATED_MOTION=0 \
     .venv/bin/python pi/iris_pca9685_server.py >"$HOME/.local/state/mb-iris/controller.log" 2>&1 </dev/null &
 for n in 1 2 3 4 5; do
     sleep 1

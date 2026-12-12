@@ -35,6 +35,8 @@ This release focuses on the current IRIS V7 control stack:
 
 ## Build Overview
 
+**Dual shoulder builders:** see [CH4/CH5 dual-servo wiring, mirrored mapping and smooth commissioning](docs/DUAL_SHOULDER.md). This experimental bench procedure does not authorize coupled or autonomous operation.
+
 To build IRIS from scratch, follow the project in this order:
 
 1. Print and assemble the robotic arm.
