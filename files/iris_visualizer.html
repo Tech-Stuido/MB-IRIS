@@ -5,11 +5,11 @@
 
 /* IRIS workstation theme */
 :root{color-scheme:dark;--bg:#0a111c;--surface:#121e2c;--line:#26394c;--accent:#79e4cc}body{background:radial-gradient(ellipse at 20% 0%,#192e40 0,transparent 46%),var(--bg);font-family:Inter,system-ui,sans-serif}header{position:sticky;top:0;z-index:5;background:#0c1624f5;backdrop-filter:blur(14px);padding:16px 4%}header h1{font-size:24px;letter-spacing:1px}header p{font-size:12px;letter-spacing:.6px}main{gap:20px;max-width:1500px;padding:26px 4%}.card{background:linear-gradient(145deg,#172536,#101b29);border-color:var(--line);box-shadow:0 12px 32px #0003;padding:22px;border-radius:18px}h2{font-size:17px;letter-spacing:.4px}.statusgrid div{border:1px solid #26394c;border-radius:12px}.statusgrid strong{font-size:15px}.tag{border:1px solid #356d6b;background:#173d3d;color:#b4f4e3}button{transition:background .15s,transform .15s;min-height:44px;border-radius:10px}button:not(:disabled):hover{filter:brightness(1.12);transform:translateY(-1px)}button.primary{background:#79e4cc;border-color:#79e4cc}button.danger{background:#be344b;border-color:#e76b7e}#clawCanvas{border:1px solid #3a5268;border-radius:14px;max-width:none!important;object-fit:contain}#clawResult{border:1px solid #34495e}select{background:#0b1624;border:1px solid #405775;padding:10px;color:white;border-radius:8px}details.card>summary{cursor:pointer;font-weight:650;font-size:17px}details.card[open]>summary{margin-bottom:18px}.brand{display:flex;align-items:center;gap:14px}.brandmark{width:48px;height:48px;flex:none}.eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:2px;color:#8ae6cf;margin-bottom:8px}.claw-workspace{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(240px,1fr);gap:22px}.control-panel{background:#0c1725;border:1px solid #2e4359;padding:18px;border-radius:14px}.control-panel button{flex:1}.control-panel label{margin:0 0 14px}#zoneInfo{font-size:13px}#clawReady{font-size:13px;color:#b1d7d2}@media(max-width:850px){.claw-workspace{grid-template-columns:1fr}header{position:static}}
-</style></head><body>
-<header><div class="brand"><svg class="brandmark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#20394d"/><path d="M9 55h30M24 52L16 31 33 14 47 23" fill="none" stroke="#79e4cc" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/><g fill="#20394d" stroke="#daf7ee" stroke-width="2"><circle cx="24" cy="52" r="4"/><circle cx="16" cy="31" r="4"/><circle cx="33" cy="14" r="4"/></g><path d="M47 23v10l-6 5v7m6-12 6 5v7" fill="none" stroke="#daf7ee" stroke-width="3" stroke-linecap="round"/></svg><div><h1>IRIS <span style="font-weight:400;color:#9db4c9">/ Control Center</span></h1><p style="margin:3px 0 0">VISION · ROBOTICS · LOCAL CONTROL</p></div></div><span class="tag">Local vision · SSH control</span></header>
+ .fpsbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.fpsmeter{background:#101e2c;border:1px solid #38546b;border-radius:12px;padding:8px 13px;min-width:132px}.fpsmeter small{color:#a3b9cd;display:block;font-size:10px;text-transform:uppercase;letter-spacing:1px}.fpsmeter strong{font-size:21px;font-variant-numeric:tabular-nums;color:#79e4cc}.fps-track{height:4px;border-radius:4px;background:#30465a;margin-top:5px;overflow:hidden}.fps-track i{display:block;width:0%;height:100%;background:#79e4cc;transition:width .2s}.fps-mode{font-size:11px;color:#9db4c9}</style></head><body>
+<header><div class="brand"><svg class="brandmark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#20394d"/><path d="M9 55h30M24 52L16 31 33 14 47 23" fill="none" stroke="#79e4cc" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/><g fill="#20394d" stroke="#daf7ee" stroke-width="2"><circle cx="24" cy="52" r="4"/><circle cx="16" cy="31" r="4"/><circle cx="33" cy="14" r="4"/></g><path d="M47 23v10l-6 5v7m6-12 6 5v7" fill="none" stroke="#daf7ee" stroke-width="3" stroke-linecap="round"/></svg><div><h1>IRIS <span style="font-weight:400;color:#9db4c9">/ Control Center</span></h1><p style="margin:3px 0 0">VISION · ROBOTICS · LOCAL CONTROL</p></div></div><div class="fpsbar"><div class="fpsmeter"><small>Detection FPS</small><strong id="fpsValue">0.0</strong><div class="fps-track"><i id="fpsFill"></i></div><span class="fps-mode" id="fpsMode">Idle · MAX mode</span></div><span class="tag">Local vision · SSH control</span></div></header>
 <main>
 <section class="card wide"><h2>System overview</h2><div class="statusgrid"><div><small>AI configuration</small><strong id="ai">Checking…</strong></div><div><small>Raspberry Pi</small><strong id="pi">Checking…</strong></div><div><small>Active joint</small><strong id="joint">—</strong></div><div><small>Last PWM command</small><strong id="pulse">—</strong></div></div><p id="system" role="status">Connecting to IRIS…</p></section>
-<section class="card wide"><div class="eyebrow">Vision workspace</div><h2>Object-triggered claw</h2><div class="claw-workspace"><div><canvas id="clawCanvas" style="display:block;width:100%;background:#080e18;touch-action:none" aria-label="Camera detections and gripping area"></canvas><p id="zoneInfo">Draw a rectangle around the gripping area after enabling the camera.</p><div class="row"><button class="primary" id="enable">Enable camera</button><button id="disable" disabled>Turn off camera</button></div><p id="cameraStatus">Claw vision is local. Gemini conversations require separate image upload consent.</p></div><div class="control-panel"><div class="eyebrow">CH0 · gripper</div><h2>Automatic object tracking</h2><p>Open 90° · Close 0° · Otherwise hold. Uses local YOLO, not Gemini. Keep the bench guarded and use a hands-free fixture.</p><label>Test object <select id="clawLabel"><option>sports ball</option><option>bottle</option><option>cup</option><option>apple</option><option>orange</option><option>cell phone</option></select></label><p id="clawReady" role="status">Checking gripper calibration…</p><div class="row"><button id="clawStart" class="primary" disabled>▶ START AI</button><button id="clawStop" class="danger" disabled>■ STOP</button></div><div id="clawResult" class="result" style="margin-top:16px" aria-live="polite">Enable the camera to begin.</div></div></div></section><video id="camera" autoplay muted playsinline style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"></video>
+<section class="card wide"><div class="eyebrow">Vision workspace</div><h2>Object-triggered claw</h2><div class="claw-workspace"><div><canvas id="clawCanvas" style="display:block;width:100%;background:#080e18;touch-action:none" aria-label="Camera detections and gripping area"></canvas><p id="zoneInfo">Draw a rectangle around the gripping area after enabling the camera.</p><div class="row"><button class="primary" id="enable">Enable camera</button><button id="disable" disabled>Turn off camera</button></div><p id="cameraStatus">Claw vision is local. Gemini conversations require separate image upload consent.</p></div><div class="control-panel"><div class="eyebrow">CH0 · gripper</div><h2>Automatic object tracking</h2><p>Open 90° · Close 0° · Otherwise hold. Uses local YOLO, not Gemini. Keep the bench guarded and use a hands-free fixture.</p><label>Test object <select id="clawLabel"><option>sports ball</option><option>bottle</option><option>cup</option><option>apple</option><option>orange</option><option>cell phone</option></select></label><div class="eyebrow">Manual gripper</div><div class="row"><button id="gripperOpen" class="primary" disabled>OPEN · 90°</button><button id="gripperClose" disabled>CLOSE · 0°</button></div><p id="manualStatus" role="status">Manual control requires verified CH0 calibration.</p><details id="gripWizard" open><summary>One-time CH0 calibration</summary><p>Isolate CH0. Initialize with linkage removed. Turn off servo power before fitting linkage. Keep hands clear, move in small steps, and stop before buzzing or mechanical stops.</p><label><input type="checkbox" id="wizardConfirm"> I am supervising the isolated gripper with power cutoff accessible.</label><div class="row"><button id="wizInit">Initialize center</button><button id="wizMinus">−10 µs</button><button id="wizPlus">+10 µs</button></div><div class="row"><button id="wizClosed">Record CLOSED</button><button id="wizOpen">Record OPEN</button><button id="wizSave" class="primary">Save calibration</button></div><p id="wizStatus" role="status">Waiting for CH0 controller.</p></details><p id="clawReady" role="status">Checking gripper calibration…</p><div class="row"><button id="clawStart" class="primary" disabled>▶ START AI</button><button id="clawStop" class="danger" disabled>■ STOP</button></div><div id="clawResult" class="result" style="margin-top:16px" aria-live="polite">Enable the camera to begin.</div></div></div></section><video id="camera" autoplay muted playsinline style="position:absolute;width:640px;height:480px;clip-path:inset(50%);pointer-events:none"></video>
 <details class="card wide"><summary>Advanced · Gemini conversation and servo calibration</summary><p>Give IRIS one task. It will plan, execute and inspect each permitted step automatically.</p><div class="row"><button class="example" data-task="What can you see?">Describe scene</button><button class="example" data-task="Identify the robot arm and visible objects.">Identify objects</button></div><form id="form"><label for="task">Your instruction</label><input id="task" type="text" maxlength="300" required placeholder="What can you see?"><div class="row" style="margin-top:12px"><button class="primary" id="ask" disabled>Send to IRIS</button><button type="button" class="danger" id="stop" disabled>STOP robot</button></div></form><label class="notice"><input type="checkbox" id="arm"> START AI — Authorize bounded automatic calibration tasks for this session. I confirm the selected servo is isolated and unloaded, the workspace is clear, and the physical power cutoff is accessible.</label><p class="notice">STOP holds the last PWM target. Use the physical power cutoff in an emergency.</p><h2>IRIS response</h2><div class="result" id="result" aria-live="polite">Enable the camera to begin.</div><div class="row" style="margin-top:12px"><button id="check" disabled>Observe result</button></div></details>
 <details class="card wide"><summary>Advanced · Guided arm commissioning</summary><p id="guide">Connect the Pi to begin. This procedure tests only the selected isolated joint; it does not establish mechanical endpoints.</p><div class="row"><button id="guided" class="primary" disabled>Let IRIS test the selected joint</button><button id="verified" disabled>I observed physical movement</button></div><div id="jointProgress" class="result" style="margin-top:12px"></div></details><details class="card wide"><summary>Activity and diagnostics</summary><ul class="history" id="history"><li>No commands yet.</li></ul><p><a href="/legacy">Previous 3D interface (legacy)</a> · <a href="/calibration">Calibration tools</a></p></details>
 </main><script>
@@ -23,13 +23,60 @@ function clawReady(){return failures===0&&controller?.status==="ok"&&controller.
 function ready(){return failures===0&&controller?.status==="ok"&&controller.hardware_enabled===true&&controller.calibration_mode===true&&controller.stop_latched===false&&controller.coordinated_motion_enabled===false&&[0,1,2].includes(controller.calibration_channel)}
 function renderGuide(){const ch=controller?.calibration_channel;$("guide").textContent=ready()?"Active: CH"+ch+" "+names[ch]+". IRIS will request a reference, then a bounded pulse step and camera check. Confirm actual movement once.":"Select and isolate a supported joint on the Pi before testing. Coupled shoulder and base remain locked.";$("jointProgress").textContent=names.map((n,i)=>"CH"+i+" "+n+" — "+(evidence[i]?"Movement observed (not calibrated)":i>=4?"Mechanical calibration required":i===3?"Elbow calibration workflow pending":"Not verified in this session")).join("\n");}
 function clearPlan(){approval=null;clearTimeout(planTimer);}
-function buttons(){ $("clawStart").disabled=clawActive||busy||guided||!stream||!clawZone||!token||latched||uncertain||stopPending;$("clawStop").disabled=!clawActive;$("clawLabel").disabled=clawActive; $("clawReady").textContent=clawReady()?"Calibrated gripper-only controller available.":"Vision preview only — verified CH0 open/closed endpoints and gripper-only Pi mode required."; $("guided").disabled=clawActive||busy||guided||!stream||!configured||!token||!ready()||!$("arm").checked||latched||uncertain||stopPending;$("verified").disabled=!guidedAck||busy||guided||latched||uncertain; $("arm").disabled=busy||!stream||!ready()||latched||uncertain||stopPending;if(!ready()||latched||uncertain||stopPending) $("arm").checked=false; $("ask").disabled=clawActive||busy||guided||!stream||!token||!configured;$("check").disabled=$("ask").disabled;$("stop").disabled=!token||stopPending;$("disable").disabled=!stream;}
+let manualBusy=false, wizardNotice="";
+function buttons(){ const wizardOK=controller?.gripper_wizard_ready===true&&!manualBusy&&!busy&&!guided&&!clawActive&&!latched&&!uncertain&&!stopPending&&failures===0&&!!token;
+ const pulse=controller?.gripper_wizard_pulse, endpoints=controller?.gripper_wizard_endpoints||{};
+ const armed=wizardOK&&$("wizardConfirm").checked;
+ $("wizInit").disabled=!armed||pulse!=null;
+ $("wizMinus").disabled=!armed||pulse==null||pulse<=1000;
+ $("wizPlus").disabled=!armed||pulse==null||pulse>=2000;
+ $("wizClosed").disabled=$("wizOpen").disabled=!armed||pulse==null;
+ $("wizSave").disabled=!armed||endpoints.open==null||endpoints.closed==null||endpoints.open===endpoints.closed;
+ $("wizardConfirm").disabled=!wizardOK;
+ $("gripWizard").hidden=clawReady();
+ if(!manualBusy&&!uncertain)$("wizStatus").textContent=wizardOK?("Pulse: "+(pulse??"not initialized")+" µs | CLOSED: "+(endpoints.closed??"not recorded")+" | OPEN: "+(endpoints.open??"not recorded")):"CH0 gripper-only controller required.";
+ if(wizardNotice)$("wizStatus").textContent=wizardNotice;
+ const manualLocked=manualBusy||clawActive||busy||guided||!token||!clawReady()||latched||uncertain||stopPending;$("gripperOpen").disabled=manualLocked;$("gripperClose").disabled=manualLocked; $("enable").disabled=cameraStarting||cameraReady(); $("clawStart").disabled=manualBusy||clawActive||busy||guided||!cameraReady()||!clawZone||!token||latched||uncertain||stopPending;$("clawStop").disabled=!token||stopPending;$("clawLabel").disabled=clawActive; $("clawReady").textContent=clawReady()?"Calibrated gripper-only controller available.":"Vision preview only — verified CH0 open/closed endpoints and gripper-only Pi mode required."; $("guided").disabled=manualBusy||clawActive||busy||guided||!stream||!configured||!token||!ready()||!$("arm").checked||latched||uncertain||stopPending;$("verified").disabled=!guidedAck||busy||guided||latched||uncertain; $("arm").disabled=busy||!stream||!ready()||latched||uncertain||stopPending;if(!ready()||latched||uncertain||stopPending) $("arm").checked=false; $("ask").disabled=manualBusy||clawActive||busy||guided||!stream||!token||!configured;$("check").disabled=$("ask").disabled;$("stop").disabled=!token||stopPending;$("disable").disabled=!stream;}
 async function status(){if(statusFlight)return statusFlight;statusFlight=refreshStatus();try{return await statusFlight;}finally{statusFlight=null;}}
 async function refreshStatus(){try{const r=await fetch("/commission/status",{cache:"no-store",signal:AbortSignal.timeout(9000)});const d=await r.json();if(!r.ok)throw Error(d.error);if(token&&token!==d.token){$("arm").checked=false;}token=d.token;configured=d.ai_configured===true;controller=d.controller;failures=controller?.status==="ok"?0:failures+1;$("ai").textContent=configured?"API key loaded":"API key missing";$("pi").textContent=controller?.status==="ok"?"Connected via SSH":"Pi unavailable — retrying";$("joint").textContent=controller?.calibration_channel!=null?"CH"+controller.calibration_channel+" · "+(names[controller.calibration_channel]||"Unknown"):"—";$("pulse").textContent=controller?.last_jog_us!=null?controller.last_jog_us+" µs":"Not initialized";$("system").textContent=uncertain?"Movement outcome unknown. Cut power and inspect before restarting.":latched||controller?.stop_latched?"STOP latched. Deliberate controller restart required.":ready()?"Controller ready for supervised calibration.": "Vision can operate independently. Physical movement is locked.";if(!ready())clearPlan();renderGuide();}catch(e){failures++;clearPlan();$("arm").checked=false;$("pi").textContent="Reconnecting…";$("system").textContent="Connection interrupted: "+e.message+". Motion paused; monitoring will continue.";if(failures>=3){controller=null;configured=false;}}buttons();}
 async function post(path,body){const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json","X-IRIS-Session":token},body:JSON.stringify(body),signal:AbortSignal.timeout((path.endsWith("/plan")||path.endsWith("/claw-plan"))?40000:6000)});const d=await r.json();if(!r.ok||d.error)throw Error(d.error||"Request failed");return d;}
-$("enable").onclick=async()=>{if(stream)return;try{stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:960},height:{ideal:720}},audio:false});$("camera").srcObject=stream;$("cameraStatus").textContent="Camera connected. Ready for visual analysis.";log("Camera enabled");}catch(e){$("cameraStatus").textContent="Camera unavailable: "+e.message;}buttons();};
-$("disable").onclick=()=>{clawActive=false;clawEpoch++;stream?.getTracks().forEach(t=>t.stop());stream=null;$("camera").srcObject=null;$("arm").checked=false;clearPlan();$("cameraStatus").textContent="Camera off.";buttons();};
-function jpeg(){const v=$("camera");if(!v.videoWidth)throw Error("Camera not ready");const c=document.createElement("canvas");c.width=640;c.height=Math.round(v.videoHeight*640/v.videoWidth);c.getContext("2d").drawImage(v,0,0,c.width,c.height);return c.toDataURL("image/jpeg",.8).split(",")[1];}
+let cameraStarting=false;
+function cameraReady(){const v=$("camera");return !!stream&&stream.getVideoTracks().some(t=>t.readyState==="live"&&!t.muted)&&v.readyState>=2&&v.videoWidth>0&&!v.paused;}
+function cameraMessage(){
+ if(cameraStarting)return;
+ const text=cameraReady()?(clawZone?"Camera ready. Press START AI.":"Camera ready. Draw a rectangle around the claw to enable START AI."):(stream?"Waiting for actual camera frames…":"Camera off. Enable camera.");
+ $("cameraStatus").textContent=text;
+ if(!clawActive&&!busy&&(!stream||$("clawResult").textContent==="Enable the camera to begin."||$("clawResult").textContent.startsWith("Camera ready")||$("clawResult").textContent.startsWith("Waiting for"))) $("clawResult").textContent=text;
+}
+function releaseCamera(){
+ clawActive=false;clawEpoch++;
+ const old=stream;stream=null;old?.getTracks().forEach(t=>t.stop());
+ $("camera").srcObject=null;clawBoxes=[];clawZone=null;
+ $("zoneInfo").textContent="Draw a rectangle around the gripping area after enabling the camera.";
+ $("arm").checked=false;clearPlan();
+}
+$("enable").onclick=async()=>{
+ if(cameraStarting||cameraReady())return;
+ releaseCamera();cameraStarting=true;buttons();
+ $("cameraStatus").textContent="Opening camera…";
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:480},frameRate:{ideal:15,max:30}},audio:false});
+  const v=$("camera");v.srcObject=stream;await v.play();
+  const until=Date.now()+10000;
+  while(!cameraReady()&&Date.now()<until)await new Promise(r=>setTimeout(r,150));
+  if(!cameraReady())throw Error("No usable video frames. Close other camera applications and reconnect the USB camera.");
+  for(const t of stream.getVideoTracks()){
+   t.addEventListener("ended",()=>{releaseCamera();cameraMessage();buttons();});
+   t.addEventListener("mute",()=>{clawActive=false;clawEpoch++;cameraMessage();buttons();});
+   t.addEventListener("unmute",()=>{cameraMessage();buttons();});
+  }
+  log("Camera enabled — "+v.videoWidth+" × "+v.videoHeight);
+  $("clawResult").textContent="Camera ready. Draw a rectangle around the claw to enable START AI.";
+ }catch(e){releaseCamera();$("cameraStatus").textContent="Camera unavailable: "+e.message;$("clawResult").textContent="Camera unavailable: "+e.message;}
+ finally{cameraStarting=false;if(cameraReady())cameraMessage();buttons();}
+};
+$("disable").onclick=()=>{releaseCamera();cameraMessage();buttons();};
+function jpeg(){const v=$("camera");if(!cameraReady())throw Error("Camera not ready");const c=document.createElement("canvas");c.width=640;c.height=Math.round(v.videoHeight*640/v.videoWidth);c.getContext("2d").drawImage(v,0,0,c.width,c.height);return c.toDataURL("image/jpeg",.8).split(",")[1];}
 async function ask(message,observeOnly=false){
  if(clawActive||busy||!stream||!token||!configured||!message)return;
  if(!confirm("Send camera snapshots to Google Gemini for this task?"))return;
@@ -105,7 +152,7 @@ $("check").onclick=()=>ask("Describe the visible robot and result of the last mo
 $("stop").onclick=async()=>{clawActive=false;clawEpoch++;stopPending=true;latched=true;$("arm").checked=false;clearPlan();buttons();try{const d=await post("/commission/stop",{});if(d.status!=="stopped")throw Error("Not acknowledged");log("Controller STOP latched");$("result").textContent="STOP acknowledged. Last PWM target held.";}catch(e){$("result").textContent="STOP unconfirmed. Use physical power cutoff.";log("STOP unconfirmed");}finally{stopPending=false;await status();}};
 function drawClaw(){
  const v=$("camera"),c=$("clawCanvas");
- if(stream&&v.videoWidth){
+ if(cameraReady()){
   const w=640,h=Math.round(v.videoHeight*640/v.videoWidth);
   if(c.width!==w||c.height!==h){c.width=w;c.height=h;}
   const ctx=c.getContext("2d");ctx.drawImage(v,0,0,w,h);
@@ -116,8 +163,8 @@ function drawClaw(){
  requestAnimationFrame(drawClaw);
 }
 function point(e){const r=$("clawCanvas").getBoundingClientRect();return [Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))];}
-$("clawCanvas").onpointerdown=e=>{if(clawActive||!stream)return;dragStart=point(e);$("clawCanvas").setPointerCapture(e.pointerId);};
-$("clawCanvas").onpointerup=e=>{if(!dragStart||clawActive)return;const p=point(e),q=dragStart;dragStart=null;const z=[Math.min(p[0],q[0]),Math.min(p[1],q[1]),Math.max(p[0],q[0]),Math.max(p[1],q[1])];if(z[2]-z[0]<.03||z[3]-z[1]<.03)return;clawZone=z;$("zoneInfo").textContent="Grip zone selected.";buttons();};
+$("clawCanvas").onpointerdown=e=>{if(clawActive||!cameraReady())return;dragStart=point(e);$("clawCanvas").setPointerCapture(e.pointerId);};
+$("clawCanvas").onpointerup=e=>{if(!dragStart||clawActive)return;const p=point(e),q=dragStart;dragStart=null;const z=[Math.min(p[0],q[0]),Math.min(p[1],q[1]),Math.max(p[0],q[0]),Math.max(p[1],q[1])];if(z[2]-z[0]<.03||z[3]-z[1]<.03)return;clawZone=z;$("zoneInfo").textContent="Grip zone selected.";cameraMessage();buttons();};
 $("clawCanvas").onpointercancel=()=>{dragStart=null;};
 drawClaw();
 $("clawStart").onclick=async()=>{
@@ -126,21 +173,35 @@ $("clawStart").onclick=async()=>{
  if(motion&&!confirm("Authorize one automatic open/close cycle. Confirm verified gripper endpoints, a hands-free rigid-object fixture, exclusion of people and animals, and accessible physical power cutoff."))return;
  clawActive=true;const epoch=++clawEpoch;buttons();
  const deadline=Date.now()+90000;
- let executed=0;
- const alive=()=>clawActive&&epoch===clawEpoch&&stream&&!latched&&!uncertain&&!stopPending&&Date.now()<deadline&&(!motion||clawReady());
+ let executed=0, completed=[];
+ $("fpsMode").textContent="Starting · MAX mode";
+ const alive=()=>clawActive&&epoch===clawEpoch&&cameraReady()&&!latched&&!uncertain&&!stopPending&&Date.now()<deadline&&(!motion||clawReady());
  try{
-  let previous=jpeg(), capturedAt=performance.now();
+  let recent=[{image:jpeg(),at:performance.now()}];
+  const nextFrame=()=>new Promise(resolve=>{
+   const v=$("camera");
+   if(typeof v.requestVideoFrameCallback!=="function"){setTimeout(()=>resolve(true),16);return;}
+   let id;const timeout=setTimeout(()=>{v.cancelVideoFrameCallback(id);resolve(false);},1500);
+   id=v.requestVideoFrameCallback(()=>{clearTimeout(timeout);resolve(true);});
+  });
   while(alive()){
-   await new Promise(r=>setTimeout(r,Math.max(0,2000-(performance.now()-capturedAt))));
+   if(!await nextFrame()){throw Error("Camera frame timeout; motion paused.");}
    if(!alive())break;
-   const current=jpeg(), before=previous;
-   previous=current;capturedAt=performance.now();
+   const now=performance.now(),current=jpeg();
+   // Keep a ~500 ms comparison baseline for approach detection at high FPS.
+   while(recent.length>1&&recent[1].at<=now-500)recent.shift();
+   const before=recent[0].image;
+   recent.push({image:current,at:now});
+   if(recent.length>32)recent.shift();
    const d=await post("/commission/claw-plan",{before,after:current,camera_consent:true,authorized:motion,zone,label});
    if(!alive())break;
+   const done=performance.now();completed.push(done);completed=completed.filter(t=>done-t<=2000);
+   const fps=completed.length>1?(completed.length-1)*1000/(done-completed[0]):0;
+   $("fpsValue").textContent=fps.toFixed(1);$("fpsFill").style.width=Math.min(100,fps/30*100)+"%";$("fpsMode").textContent="Live · MAX mode";
    clawBoxes=d.boxes||[];
    const decision=d.action==="open"?"OPEN 90°":d.action==="close"?"CLOSE 0°":"HOLD";
    $("clawResult").textContent=(motion?"AI decision: ":"PREVIEW only: ")+decision+"\n"+d.observation+(d.reason?"\n"+d.reason:"");
-   log("Claw AI: "+decision);
+   if(decision!=="HOLD")log("Claw AI: "+decision);
    if(motion&&d.approval&&alive()){
     let ack;
     try{ack=await post("/commission/claw-move",{approval:d.approval,jpeg:jpeg()});}
@@ -156,6 +217,49 @@ $("clawStart").onclick=async()=>{
  }catch(e){if(epoch===clawEpoch)$("clawResult").textContent=e.message+(uncertain?" — cut servo power and inspect.":"");}
  finally{if(epoch===clawEpoch){clawActive=false;$("clawResult").textContent+="\nMonitoring ended. No automatic restart.";buttons();}}
 };
+async function manualGripper(angle){
+ const button=angle===90?$("gripperOpen"):$("gripperClose");
+ if(button.disabled)return;
+ if(!confirm((angle===90?"Open":"Close")+" the calibrated gripper? Keep hands and objects clear of pinch points and power cutoff accessible."))return;
+ manualBusy=true;buttons();
+ $("manualStatus").textContent="Sending CH0 command…";
+ try{
+  const ack=await post("/commission/claw-manual",{angle,confirm:true});
+  if(latched||stopPending)return;
+  if(ack.status!=="moved"&&ack.status!=="unchanged")throw Error("Unexpected controller acknowledgment.");
+  $("manualStatus").textContent=(angle===90?"OPEN":"CLOSED")+" target acknowledged. Physical position not independently measured.";
+  log("Manual CH0 target: "+angle+"°");
+ }catch(e){uncertain=true;$("manualStatus").textContent=e.message+" — check controller and use physical power cutoff if needed.";}
+ finally{manualBusy=false;await status();buttons();}
+}
+async function wizard(op,step){
+ if(manualBusy||!$("wizardConfirm").checked||controller?.gripper_wizard_ready!==true||latched||uncertain||stopPending)return;
+ if(op==="save"&&!confirm("Both recorded endpoints were physically observed safe, with no buzzing, binding or hard-stop contact?"))return;
+ wizardNotice="";manualBusy=true;buttons();
+ try{
+  const ack=await post("/commission/claw-calibrate",{operation:op,step,confirm:true});
+  if(ack.status!=="ok"){
+   const reason=ack.error||"Calibration rejected.";
+   // Only known pre-write validation failures permit another attempt.
+   const safe=["Wait one second between steps.","Already initialized.","Initialize at reference first.","Provisional pulse boundary reached.","Record two distinct mechanically verified endpoints.","Initialize first.","CH0 wizard unavailable or calibration already saved."];
+   if(ack.status==="rejected"&&safe.includes(reason)){wizardNotice=reason;return;}
+   throw Error(reason);
+  }
+  wizardNotice="";
+  if(ack.saved)$("manualStatus").textContent="Calibration saved. Manual OPEN and CLOSE available.";
+ }catch(e){wizardNotice=e.message+" — movement may be uncertain. Switch off servo power and inspect before restarting.";uncertain=true;}
+ finally{manualBusy=false;await status();buttons();}
+}
+$("wizardConfirm").onchange=buttons;
+$("wizInit").onclick=()=>wizard("jog",0);
+$("wizMinus").onclick=()=>wizard("jog",-10);
+$("wizPlus").onclick=()=>wizard("jog",10);
+$("wizClosed").onclick=()=>wizard("closed");
+$("wizOpen").onclick=()=>wizard("open");
+$("wizSave").onclick=()=>wizard("save");
+$("gripperOpen").onclick=()=>manualGripper(90);
+$("gripperClose").onclick=()=>manualGripper(0);
 $("clawStop").onclick=()=>{$("clawResult").textContent="Claw monitoring stopped."; $("stop").click();};
+setInterval(()=>{if(!clawActive){$("fpsValue").textContent="0.0";$("fpsFill").style.width="0%";$("fpsMode").textContent="Idle · MAX mode";}},500);
 renderGuide();buttons();status();setInterval(status,3500);
 </script></body></html>
