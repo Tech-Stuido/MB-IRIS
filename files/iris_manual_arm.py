@@ -96,45 +96,34 @@ def main():
             send(pose)
             current=pose
             armed=True
-            status.set("LIVE. Drag a slider and release to move that joint.")
+            status.set("LIVE. Drag any slider; movement follows automatically.")
+            root.after(50, tick)
         except Exception as e:
             stop()
             status.set("Arm failed; motion locked: "+str(e))
-    def move(name):
-        nonlocal busy
-        if not armed or stopped or busy:return
-        origin=current[name]
-        goal=values[name].get()
-        if abs(goal-origin)<0.001:return
-        lo,hi=bounds[name]
-        if not lo<=goal<=hi:return
-        count=max(15,math.ceil(abs(goal-origin)*2))
-        index=0
-        busy=True
-        enable("disabled")
-        def tick():
-            nonlocal busy,index
-            if stopped or not armed:return
-            t=index/count
-            f=t**3*(10-15*t+6*t*t)
-            angle=origin+(goal-origin)*f
-            try:
-                send({name:angle})
-                current[name]=angle
-                if index>=count:
-                    busy=False
-                    enable("normal")
-                    status.set(f"{name.replace('_',' ').title()}: commanded {goal:g} degrees (not measured).")
-                else:
-                    index+=1
-                    root.after(50,tick)
-            except Exception as e:
-                stop()
-                status.set("Motion locked; inspect hardware: "+str(e))
-        tick()
-    for name,scale in scales.items():
-        scale.bind("<ButtonRelease-1>",lambda event,n=name:move(n))
-        scale.bind("<KeyRelease>",lambda event,n=name:move(n))
+    def tick():
+        # Only one bounded frame in flight; latest slider targets win.
+        if stopped or not armed:
+            return
+        try:
+            frame={}
+            for name in values:
+                goal=values[name].get()
+                lo,hi=bounds[name]
+                if not math.isfinite(goal) or not lo<=goal<=hi:
+                    raise ValueError("Target outside verified calibration")
+                delta=goal-current[name]
+                # Conservative live tracking: at most 0.5 logical degrees per frame.
+                if abs(delta)>0.0001:
+                    frame[name]=round(current[name]+max(-0.5,min(0.5,delta)),3)
+            if frame:
+                send(frame)
+                current.update(frame)
+                status.set("LIVE — commanded targets, not measured positions.")
+            root.after(50,tick)
+        except Exception as e:
+            stop()
+            status.set("Motion stopped; inspect hardware: "+str(e))
     buttons=ttk.Frame(root)
     buttons.pack(pady=8)
     ttk.Button(buttons,text="CONNECT",command=connect).pack(side="left",padx=6)
@@ -142,7 +131,7 @@ def main():
     arm_button.pack(side="left",padx=6)
     tk.Button(buttons,text="STOP",command=stop,bg="#b91c1c",fg="white",font=("Sans",14,"bold"),width=12).pack(side="left",padx=6)
     ttk.Label(root,textvariable=status,wraplength=720).pack(pady=10)
-    ttk.Label(root,text="Shoulder: CH4 = 90 + s; CH5 = 180 − s. STOP holds PWM.",wraplength=720).pack()
+    ttk.Label(root,text="CH4/5 share a logical target; original Pi calibration sets mirrored PWM. STOP holds PWM.",wraplength=720).pack()
     def close():
         if armed and not stopped:stop()
         root.destroy()
