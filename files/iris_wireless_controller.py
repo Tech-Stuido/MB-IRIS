@@ -27,7 +27,7 @@ def add_pad(g):
     root.geometry("750x740")
     status=tk.StringVar(value="Controller waiting. Initialize original sliders first.")
     tk.Label(root,textvariable=status,wraplength=700).pack(pady=5)
-    tk.Label(root,text="Left: base / shoulder   Right: wrist pitch / elbow\nLB/RB: wrist rotation   X/B: open/close (hold)   Y: home (hold)   A: STOP").pack()
+    tk.Label(root,text="Left stick UP/DOWN: select slider   Right stick LEFT/RIGHT: move selected joint\nX/B: open/close (hold)   Y: home (hold)   A: STOP").pack()
     inbox=queue.Queue()
     def read():
         try:
@@ -40,6 +40,22 @@ def add_pad(g):
     ready=False
     enabled=False
     packet={}
+    choices=[0,1,2,3,4,6]
+    selected=0
+    selection_held=False
+    motion_centered=False
+    original_highlights=[(s.cget("highlightthickness"),s.cget("highlightbackground"),s.cget("highlightcolor")) for s in sliders]
+    selection_label=tk.StringVar(value="Selected: CH0 — Gripper")
+    tk.Label(root,textvariable=selection_label,fg="#1565c0",font=("TkDefaultFont",12,"bold")).pack()
+    def highlight():
+        ch=choices[selected]
+        names={0:"Gripper",1:"Wrist rotation",2:"Wrist pitch",3:"Elbow",4:"Shoulder pair CH4/CH5",6:"Base"}
+        selection_label.set(f"Selected: CH{ch} — {names[ch]}")
+        for i,s in enumerate(sliders):
+            active=i==ch or (ch==4 and i==5)
+            thickness,bg,color=original_highlights[i]
+            s.configure(highlightthickness=3 if active else thickness,highlightbackground="#2196f3" if active else bg,highlightcolor="#2196f3" if active else color)
+    highlight()
     def sync():
         g["target"][:]=g["current"]
         for ch,s in enumerate(sliders):
@@ -58,7 +74,7 @@ def add_pad(g):
         ready=False
         status.set(reason)
     def toggle():
-        nonlocal enabled,ready
+        nonlocal enabled,ready,selection_held,motion_centered
         if enabled:
             disable("Manual sliders active.")
             return
@@ -76,12 +92,14 @@ def add_pad(g):
         sync()
         enabled=True
         ready=False
+        selection_held=False
+        motion_centered=False
         for s in sliders:
             s.configure(state="disabled")
         status.set("Release all buttons and center both sticks.")
     tk.Button(root,text="Enable / disable gamepad",command=toggle).pack(pady=5)
     def tick():
-        nonlocal last,packet,ready,enabled
+        nonlocal last,packet,ready,enabled,selected,selection_held,motion_centered
         try:
             while True:
                 try:
@@ -120,11 +138,25 @@ def add_pad(g):
                     q=g["current"].copy()
                     # Work from last commanded angles, not an accumulating queue.
                     # Existing slider update routine continues to drive PCA9685.
-                    directions={6:lx,4:-ly,3:-ry,2:rx,
-                                1:float(buttons.get("rb",False))-float(buttons.get("lb",False)),
-                                0:float(buttons.get("x",False))-float(buttons.get("b",False))}
+                    if abs(ly)<.15:
+                        selection_held=False
+                    elif abs(ly)>.55 and not selection_held:
+                        selected=(selected+(1 if ly>0 else -1))%len(choices)
+                        selection_held=True
+                        motion_centered=False
+                        highlight()
+                    # Require neutral right stick after changing selection.
+                    if not rx and not ry:
+                        motion_centered=True
+                    ch=choices[selected]
+                    d=rx if abs(rx)>=abs(ry) else -ry
+                    directions={ch:d if motion_centered and not selection_held else 0.}
+                    if buttons.get("x") or buttons.get("b"):
+                        directions[0]=float(buttons.get("x",False))-float(buttons.get("b",False))
+                    if buttons.get("y"):
+                        directions={i:0. for i in choices}
                     for ch,d in directions.items():
-                        lo,hi=g["ranges"][ch]
+                        lo,hi=([ (0,90),(0,180),(0,180),(0,180),(90,180),(90,180),(0,180) ])[ch]
                         cap=.5 if ch==6 else 1.
                         if ch==0:
                             cap=.5
