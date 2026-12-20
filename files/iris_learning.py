@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""IRIS local SmolVLA teaching and supervised control prototype.
-Dell: run with the existing SmolVLA Python 3.12 environment.
+"""IRIS local ACT teaching and supervised control prototype.
+Dell: run with the existing ACT Python 3.12 environment.
 Pi: this file's small worker is launched automatically over SSH.
 No motion on startup. Only commanded (not measured) servo positions are known.
 """
@@ -247,36 +247,31 @@ class Learning:
         if self.model is not None:
             return
         import torch
-        from transformers import AutoTokenizer
-        from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
+        from lerobot.configs.types import PolicyFeature, FeatureType
+        from lerobot.policies.act.configuration_act import ACTConfig
+        from lerobot.policies.act.modeling_act import ACTPolicy
         torch.set_num_threads(6)
-        torch.set_num_interop_threads(2)
-        m=SmolVLAPolicy.from_pretrained("lerobot/smolvla_base",device="cpu").to("cpu").eval()
-        cfg=m.config
-        if tuple(cfg.input_features["observation.state"].shape)!=(6,) or tuple(cfg.action_feature.shape)!=(6,):
-            raise RuntimeError("Unexpected model action/state dimensions")
-        if getattr(cfg,"adapt_to_pi_aloha",False):
-            raise RuntimeError("Unexpected ALOHA-specific action conversion")
-        image_keys=list(cfg.image_features)
-        if not image_keys:
-            raise RuntimeError("Checkpoint has no camera input")
-        head=m.model.action_out_proj
-        m.requires_grad_(False)
-        head.requires_grad_(True)
-        self.base_head={k:v.detach().clone() for k,v in head.state_dict().items()}
-        self.tokenizer=AutoTokenizer.from_pretrained("HuggingFaceTB/SmolVLM2-500M-Video-Instruct")
+        cfg=ACTConfig(
+            device="cpu", chunk_size=10, n_action_steps=3,
+            input_features={
+                "observation.state":PolicyFeature(type=FeatureType.STATE,shape=(6,)),
+                "observation.images.iris":PolicyFeature(type=FeatureType.VISUAL,shape=(3,224,224)),
+            },
+            output_features={"action":PolicyFeature(type=FeatureType.ACTION,shape=(6,))},
+            vision_backbone="resnet18", pretrained_backbone_weights=None,
+            dim_model=128, n_heads=4, dim_feedforward=512,
+            n_encoder_layers=2, n_decoder_layers=1, use_vae=False,
+        )
+        torch.manual_seed(42)
+        m=ACTPolicy(cfg).to("cpu").eval()
         self.torch=torch
-        self.head=head
-        self.image_key=image_keys[0]
+        self.head=m
+        self.image_key="observation.images.iris"
         self.model=m
     def batch(self,rgb,q,task):
         t=self.torch
-        tok=self.tokenizer([task.rstrip()+"\n"],padding="max_length",
-            max_length=self.model.config.tokenizer_max_length,truncation=True,return_tensors="pt")
         return {self.image_key:t.from_numpy(rgb.copy()).permute(2,0,1)[None].float()/255.,
-                "observation.state":t.tensor(self.norm(q))[None],
-                "observation.language.tokens":tok["input_ids"],
-                "observation.language.attention_mask":tok["attention_mask"].bool()}
+                "observation.state":t.tensor(self.norm(q))[None]}
     def actions(self,frame,q,task,seed=None):
         t=self.torch
         if seed is not None:
@@ -294,7 +289,8 @@ class Learning:
         if not file.exists():
             if require_approved:
                 raise RuntimeError("Record successful demonstrations and train this exact task first")
-            self.head.load_state_dict(self.base_head)
+            self.model=None
+            self.load()
             return None
         saved=self.torch.load(file,map_location="cpu",weights_only=True)
         if saved.get("task")!=task or saved.get("camera")!=self.camera_index or saved.get("version")!=1:
@@ -306,15 +302,16 @@ class Learning:
     def train(self,task,report,cancel):
         np=self.np
         episodes=self.episodes(task)
-        if len(episodes)<3:
-            raise RuntimeError("Need at least 3 successful moving demonstrations, with one reserved for validation")
-        report("Loading local SmolVLA; arm is holding position")
+        if len(episodes)<5:
+            raise RuntimeError("Need at least 5 successful moving demonstrations, with one reserved for validation")
+        report("Preparing compact local ACT; arm is holding position")
         prior=self.load_head(task)
         t=self.torch
         before={k:v.detach().clone() for k,v in self.head.state_dict().items()}
+        self.model.train()
         opt=t.optim.AdamW(self.head.parameters(),lr=1e-4)
         rng=random.Random(42+int((prior or {}).get("updates",0)))
-        updates=40
+        updates=150
         train_set=episodes[:-1]
         for n in range(updates):
             if cancel():
@@ -572,7 +569,7 @@ class App:
             frame=self.camera.snapshot()
             with self.lock:
                 q=self.q.copy()
-            self.note("SmolVLA is seeing the scene and predicting the next movement")
+            self.note("ACT is seeing the scene and predicting the next movement")
             a=L.actions(frame,q,task)
             if self.cancelled(gen):
                 return
@@ -624,8 +621,8 @@ button{padding:10px 13px;border:0;border-radius:8px;font:inherit;font-weight:650
 button:disabled{opacity:.35}#stop{background:#b62436;color:white;font-size:22px;width:100%}
 #status{min-height:55px;white-space:pre-wrap;color:#f4d69c}#counts{color:#b6c7d7}
 @media(max-width:760px){main{grid-template-columns:1fr}}
-</style></head><body><h1>IRIS — local learning</h1><small>SmolVLA · camera-guided demonstration learning · six logical axes / seven servos</small>
-<main><section><img id="camera" alt="Dell camera"><p id="counts"></p><label>Task</label><input id="task" type="text" maxlength="250" value="Pick up the object and place it in the target area">
+</style></head><body><h1>IRIS — local learning</h1><small>ACT · camera-guided demonstration learning · task names select separate policies · six logical axes / seven servos</small>
+<main><section><img id="camera" alt="Dell camera"><p id="counts"></p><label>Skill name (select the same name for recording, learning and running)</label><input id="task" type="text" maxlength="250" value="Pick up the object">
 <div><button id="record">Record demo</button><button id="save">Save successful demo</button><button id="discard">Discard</button></div>
 <div><button id="train">Learn / update</button><button id="ai">AI control</button><button id="takeover">Take manual control</button></div>
 <p id="status">Starting...</p><button id="stop">STOP — hold last position</button></section>
@@ -698,6 +695,7 @@ def main():
     parser.add_argument("--camera",type=int,default=0)
     parser.add_argument("--port",type=int,default=18769)
     parser.add_argument("--self-test",action="store_true")
+    parser.add_argument("--ai-test",action="store_true")
     args=parser.parse_args()
     if args.self_test:
         assert pulses(REFERENCE)==[1500,1550,1500,1500,1500,2000,1500]
@@ -714,12 +712,31 @@ def main():
             raise AssertionError("Invalid shoulder angle was accepted")
         print("Mapping, mirrored shoulder, speed and input validation checks passed.")
         return
+    if args.ai_test:
+        import tempfile
+        import numpy as np
+        with tempfile.TemporaryDirectory() as d:
+            L=Learning(Path(d),args.camera)
+            L.load()
+            frame=np.zeros((224,224,3),dtype=np.uint8)
+            batch=L.batch(frame,REFERENCE,"test")
+            t=L.torch
+            batch["action"]=t.zeros(1,10,6)
+            batch["action_is_pad"]=t.zeros(1,10,dtype=t.bool)
+            L.model.train()
+            loss,_=L.model(batch)
+            assert t.isfinite(loss)
+            loss.backward()
+            a=L.actions(frame,REFERENCE,"test")
+            assert a.shape==(10,6)
+            print("ACT forward, backward and inference passed; parameters:",sum(p.numel() for p in L.model.parameters()))
+        return
     os.environ.setdefault("HF_HUB_OFFLINE","1")
     import secrets
     import webbrowser
     from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
     token=secrets.token_urlsafe(32)
-    data=Path.home()/"SmolVLA"/"iris_learning_data"
+    data=Path.home()/"IRIS-ACT"/"iris_learning_data"
     data.mkdir(parents=True,exist_ok=True)
     app=App(args.pi,args.camera,data)
     class Handler(BaseHTTPRequestHandler):
