@@ -383,6 +383,7 @@ class App:
         self.poses=[]
         self.task=""
         self.last_record=0.
+        self.last_ui=time.monotonic()
         self.generation=0
         self.job=None
         threading.Thread(target=self.tick,daemon=True).start()
@@ -407,6 +408,7 @@ class App:
                 b.call("init",pose=q,power_off_confirmed=True)
                 self.q=q
                 self.target=q.copy()
+                self.last_ui=time.monotonic()
                 self.phase="manual"
                 self.status="PWM staged. Verify alignment, support arm, then restore servo power."
         except Exception:
@@ -421,6 +423,10 @@ class App:
         while not self.done.is_set():
             started=time.monotonic()
             try:
+                if self.bridge and not self.halt.is_set() and self.phase!="initializing" and started-self.last_ui>5:
+                    self.stop()
+                    with self.lock:
+                        self.status="Interface heartbeat lost; STOP latched, last PWM held."
                 with self.lock:
                     if not self.halt.is_set() and self.bridge and self.phase in ("manual","recording","ai"):
                         new=next_pose(self.q,self.target)
@@ -453,6 +459,7 @@ class App:
                 except Exception:
                     self.status="STOP acknowledgement unavailable. Use physical power cutoff."
     def state(self):
+        self.last_ui=time.monotonic()
         with self.lock:
             return {"phase":self.phase,"status":self.status,"pose":self.q,"target":self.target,
                     "camera":self.camera.jpeg() is not None,"frames":len(self.frames),
@@ -661,7 +668,7 @@ let polling=false;
 setInterval(async()=>{
  if(polling)return;polling=true;
  try{
- const r=await fetch("/status",{cache:"no-store"}),d=await r.json();
+ const r=await fetch("/status",{cache:"no-store",headers:{"X-IRIS-Token":token}}),d=await r.json();
  if(d.phase!==phase){phase=d.phase;dirty=false;if(phase!=="setup")setPose(d.target)}
  if(!["setup","manual","recording"].includes(phase))setPose(d.pose);
  rows.forEach(s=>s.disabled=!["setup","manual","recording"].includes(phase));
@@ -677,6 +684,7 @@ setInterval(async()=>{
  }catch(e){status.textContent="Application connection lost; use physical cutoff if needed"}
  finally{polling=false}
 },250);
+window.addEventListener("pagehide",()=>{fetch("/stop",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json","X-IRIS-Token":token},body:"{}"}).catch(()=>{})});
 const img=element("camera");function refresh(){img.src="/frame.jpg?t="+Date.now()}
 img.onload=()=>setTimeout(refresh,140);img.onerror=()=>setTimeout(refresh,1000);refresh();
 </script></body></html>"""
@@ -732,6 +740,9 @@ def main():
             if path=="/":
                 self.send(200,PAGE.replace("__TOKEN__",token).encode(),"text/html; charset=utf-8")
             elif path=="/status":
+                if self.headers.get("X-IRIS-Token")!=token:
+                    self.send(403,{"error":"Local interface token required"})
+                    return
                 self.send(200,app.state())
             elif path=="/frame.jpg":
                 frame=app.camera.jpeg()
