@@ -157,9 +157,11 @@ def add_pad(g):
                         directions={i:0. for i in choices}
                     for ch,d in directions.items():
                         lo,hi=sorted((float(sliders[ch].cget("from")),float(sliders[ch].cget("to"))))
-                        cap=.5 if ch==6 else 1.
+                        cap=.5 if ch==6 else 2.
                         if ch==1:
-                            cap=.5
+                            cap=1.
+                        if buttons.get("y"):
+                            cap=min(cap, .5 if ch==6 or ch==1 else 1.)
                         if buttons.get("y"):
                             d=max(-1.,min(1.,(HOME[ch]-q[ch])/cap))
                         q[ch]=max(lo,min(hi,q[ch]+d*cap))
@@ -194,6 +196,11 @@ def pi():
     source=path.read_text()
     if source.count("root.mainloop()")!=1:
         raise RuntimeError("Unexpected original slider version; not modified.")
+    # Raise only the manual jog slew limit when the known original speed
+    # expression exists. Keep base unchanged and preserve original PWM.
+    import re
+    source,n=re.subn(r"speed\s*=\s*0\.5\s+if\s+ch\s*==\s*6\s+else\s+1(?:\.0)?\b", "speed = 0.5 if ch==6 else 2.0",source,count=1)
+    print("Faster original slew limit applied." if n else "Original slew limit retained (version differs).",flush=True)
     source=source.replace("root.mainloop()","_add_pad(globals())\nroot.mainloop()")
     exec(compile(source,str(path),"exec"),{"__name__":"__main__","__file__":str(path),"_add_pad":add_pad})
 
