@@ -45,11 +45,11 @@ def add_pad(g):
     selection_held=False
     motion_centered=False
     original_highlights=[(s.cget("highlightthickness"),s.cget("highlightbackground"),s.cget("highlightcolor")) for s in sliders]
-    selection_label=tk.StringVar(value="Selected: CH0 — Gripper")
+    selection_label=tk.StringVar(value="Selected: CH0 — Wrist rotation")
     tk.Label(root,textvariable=selection_label,fg="#1565c0",font=("TkDefaultFont",12,"bold")).pack()
     def highlight():
         ch=choices[selected]
-        names={0:"Gripper",1:"Wrist rotation",2:"Wrist pitch",3:"Elbow",4:"Shoulder pair CH4/CH5",6:"Base"}
+        names={0:"Wrist rotation",1:"Gripper",2:"Wrist pitch",3:"Elbow",4:"Shoulder pair CH4/CH5",6:"Base"}
         selection_label.set(f"Selected: CH{ch} — {names[ch]}")
         for i,s in enumerate(sliders):
             active=i==ch or (ch==4 and i==5)
@@ -152,13 +152,13 @@ def add_pad(g):
                     d=rx if abs(rx)>=abs(ry) else -ry
                     directions={ch:d if motion_centered and not selection_held else 0.}
                     if buttons.get("x") or buttons.get("b"):
-                        directions[0]=float(buttons.get("x",False))-float(buttons.get("b",False))
+                        directions[1]=float(buttons.get("x",False))-float(buttons.get("b",False))
                     if buttons.get("y"):
                         directions={i:0. for i in choices}
                     for ch,d in directions.items():
-                        lo,hi=([ (0,90),(0,180),(0,180),(0,180),(90,180),(90,180),(0,180) ])[ch]
+                        lo,hi=sorted((float(sliders[ch].cget("from")),float(sliders[ch].cget("to"))))
                         cap=.5 if ch==6 else 1.
-                        if ch==0:
+                        if ch==1:
                             cap=.5
                         if buttons.get("y"):
                             d=max(-1.,min(1.,(HOME[ch]-q[ch])/cap))
