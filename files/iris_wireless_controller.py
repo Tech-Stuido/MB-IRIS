@@ -214,6 +214,12 @@ def pi():
     # Preserve original PWM and travel calibration.
     import re
     source,n=re.subn(r"speed\s*=\s*0\.5\s+if\s+ch\s*==\s*6\s+else\s+1(?:\.0)?\b", "speed = 3.6",source,count=1)
+    if not n:
+        # Exact limiter in the Genos source supplied by the operator.
+        old_step = "current[ch] += max(-0.5, min(0.5, difference))"
+        if source.count(old_step) == 1:
+            source = source.replace(old_step, "current[ch] += max(-3.6, min(3.6, difference))", 1)
+            n = 1
     print("90 deg/s nominal slew limit applied." if n else "Original slew limit retained (version differs).",flush=True)
     source=source.replace("root.mainloop()","_add_pad(globals())\nroot.mainloop()")
     exec(compile(source,str(path),"exec"),{"__name__":"__main__","__file__":str(path),"_add_pad":add_pad})
