@@ -14,6 +14,7 @@ import threading
 import time
 
 HOME=[45,90,90,0,90,180,90]
+JOG_STEP=70.0*0.040  # nominal degrees per 40 ms tick
 
 def deadzone(v):
     v=max(-1.,min(1.,float(v)))
@@ -157,11 +158,9 @@ def add_pad(g):
                         directions={i:0. for i in choices}
                     for ch,d in directions.items():
                         lo,hi=sorted((float(sliders[ch].cget("from")),float(sliders[ch].cget("to"))))
-                        cap=.5 if ch==6 else 2.
-                        if ch==1:
-                            cap=1.
+                        cap=JOG_STEP
                         if buttons.get("y"):
-                            cap=min(cap, .5 if ch==6 or ch==1 else 1.)
+                            cap=.5 if ch in (1,6) else 1.  # preserve slower home travel
                         if buttons.get("y"):
                             d=max(-1.,min(1.,(HOME[ch]-q[ch])/cap))
                         q[ch]=max(lo,min(hi,q[ch]+d*cap))
@@ -196,11 +195,35 @@ def pi():
     source=path.read_text()
     if source.count("root.mainloop()")!=1:
         raise RuntimeError("Unexpected original slider version; not modified.")
-    # Raise only the manual jog slew limit when the known original speed
-    # expression exists. Keep base unchanged and preserve original PWM.
+    # Adapt only the known working global slider version in memory.
+    # Never modify the Pi's original file or its PWM mapping.
+    import ast
     import re
-    source,n=re.subn(r"speed\s*=\s*0\.5\s+if\s+ch\s*==\s*6\s+else\s+1(?:\.0)?\b", "speed = 0.5 if ch==6 else 2.0",source,count=1)
-    print("Faster original slew limit applied." if n else "Original slew limit retained (version differs).",flush=True)
+    tree=ast.parse(source)
+    if not any(isinstance(n,ast.FunctionDef) and n.name=="update" for n in tree.body):
+        raise RuntimeError("Different slider version: cannot safely apply the speed adapter.")
+    source,n=re.subn(r"(?m)^([ \t]*)speed\s*=\s*0?\.5\s+if\s+ch\s*==\s*6\s+else\s+[12](?:\.0)?[ \t]*$",r"\g<1>speed = 2.8",source,count=1)
+    if not n:
+        source,n=re.subn(r"max\(\s*-0?\.5\s*,\s*min\(\s*0?\.5\s*,\s*difference\s*\)\s*\)","max(-2.8, min(2.8, difference))",source,count=1)
+    if not n:
+        raise RuntimeError("Unrecognized original speed limiter; original file unchanged.")
+    # Swap only the channel-name list, never the physical ranges or pulses.
+    tree=ast.parse(source)
+    for node in tree.body:
+        if not isinstance(node,ast.Assign) or not any(isinstance(t,ast.Name) and t.id=="names" for t in node.targets):
+            continue
+        if isinstance(node.value,(ast.List,ast.Tuple)) and len(node.value.elts)==7:
+            a,b=node.value.elts[:2]
+            if all(isinstance(v,ast.Constant) and isinstance(v.value,str) for v in (a,b)):
+                if "gripper" in a.value.lower() and "wrist" in b.value.lower():
+                    lines=source.splitlines(keepends=True)
+                    # AST byte offsets are safe here because we replace whole assignment.
+                    vals=[ast.literal_eval(v) for v in node.value.elts]
+                    vals[:2]=[vals[1],vals[0]]
+                    lines[node.lineno-1:node.end_lineno]=["names = "+repr(vals)+"\n"]
+                    source="".join(lines)
+                break
+    print("70 deg/s nominal jog rate applied to all channels.",flush=True)
     source=source.replace("root.mainloop()","_add_pad(globals())\nroot.mainloop()")
     exec(compile(source,str(path),"exec"),{"__name__":"__main__","__file__":str(path),"_add_pad":add_pad})
 
