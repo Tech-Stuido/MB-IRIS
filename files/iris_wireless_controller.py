@@ -173,7 +173,7 @@ def add_pad(g):
                         directions={i:0. for i in choices}
                     for ch,d in directions.items():
                         lo,hi=sorted((float(sliders[ch].cget("from")),float(sliders[ch].cget("to"))))
-                        cap=2.8  # 70 nominal degrees/second at 40 ms
+                        cap=3.6  # 90 nominal degrees/second at 40 ms
                         if buttons.get("y"):
                             cap=.5 if ch==6 or ch==1 else 1.
                         if buttons.get("y"):
@@ -210,11 +210,11 @@ def pi():
     source=path.read_text()
     if source.count("root.mainloop()")!=1:
         raise RuntimeError("Unexpected original slider version; not modified.")
-    # Raise the existing slew limit to 70 nominal degrees/second.
+    # Raise the existing slew limit to 90 nominal degrees/second.
     # Preserve original PWM and travel calibration.
     import re
-    source,n=re.subn(r"speed\s*=\s*0\.5\s+if\s+ch\s*==\s*6\s+else\s+1(?:\.0)?\b", "speed = 2.8",source,count=1)
-    print("70 deg/s nominal slew limit applied." if n else "Original slew limit retained (version differs).",flush=True)
+    source,n=re.subn(r"speed\s*=\s*0\.5\s+if\s+ch\s*==\s*6\s+else\s+1(?:\.0)?\b", "speed = 3.6",source,count=1)
+    print("90 deg/s nominal slew limit applied." if n else "Original slew limit retained (version differs).",flush=True)
     source=source.replace("root.mainloop()","_add_pad(globals())\nroot.mainloop()")
     exec(compile(source,str(path),"exec"),{"__name__":"__main__","__file__":str(path),"_add_pad":add_pad})
 
