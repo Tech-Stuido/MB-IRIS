@@ -26,7 +26,7 @@ def add_pad(g):
     sliders=g["sliders"]
     root.geometry("750x740")
     # Correct display names only; the physical channel numbers stay unchanged.
-    for ch,name in ((0,"Wrist rotation"),(1,"Gripper")):
+    for ch,name in ((0,"Gripper"),(1,"Wrist rotation")):
         slider=sliders[ch]
         if slider.cget("label"):
             slider.configure(label=f"CH{ch} — {name}")
@@ -35,9 +35,9 @@ def add_pad(g):
             if isinstance(w,tk.Label):
                 label=str(w.cget("text"))
                 if re.match(r"^CH\s*0\b",label,re.I):
-                    w.configure(text="CH0 — Wrist rotation")
+                    w.configure(text="CH0 — Gripper")
                 elif re.match(r"^CH\s*1\b",label,re.I):
-                    w.configure(text="CH1 — Gripper")
+                    w.configure(text="CH1 — Wrist rotation")
             correct_labels(w)
     import re
     correct_labels(root)
@@ -61,11 +61,11 @@ def add_pad(g):
     selection_held=False
     motion_centered=False
     original_highlights=[(s.cget("highlightthickness"),s.cget("highlightbackground"),s.cget("highlightcolor")) for s in sliders]
-    selection_label=tk.StringVar(value="Selected: CH0 — Wrist rotation")
+    selection_label=tk.StringVar(value="Selected: CH0 — Gripper")
     tk.Label(root,textvariable=selection_label,fg="#1565c0",font=("TkDefaultFont",12,"bold")).pack()
     def highlight():
         ch=choices[selected]
-        names={0:"Wrist rotation",1:"Gripper",2:"Wrist pitch",3:"Elbow",4:"Shoulder pair CH4/CH5",6:"Base"}
+        names={0:"Gripper",1:"Wrist rotation",2:"Wrist pitch",3:"Elbow",4:"Shoulder pair CH4/CH5",6:"Base"}
         selection_label.set(f"Selected: CH{ch} — {names[ch]}")
         for i,s in enumerate(sliders):
             active=i==ch or (ch==4 and i==5)
@@ -168,14 +168,14 @@ def add_pad(g):
                     d=rx if abs(rx)>=abs(ry) else -ry
                     directions={ch:d if motion_centered and not selection_held else 0.}
                     if buttons.get("x") or buttons.get("b"):
-                        directions[1]=float(buttons.get("x",False))-float(buttons.get("b",False))
+                        directions[0]=float(buttons.get("x",False))-float(buttons.get("b",False))
                     if buttons.get("y"):
                         directions={i:0. for i in choices}
                     for ch,d in directions.items():
                         lo,hi=sorted((float(sliders[ch].cget("from")),float(sliders[ch].cget("to"))))
                         cap=3.6  # 90 nominal degrees/second at 40 ms
                         if buttons.get("y"):
-                            cap=.5 if ch==6 or ch==1 else 1.
+                            cap=.5 if ch==6 or ch==0 else 1.
                         if buttons.get("y"):
                             d=max(-1.,min(1.,(HOME[ch]-q[ch])/cap))
                         q[ch]=max(lo,min(hi,q[ch]+d*cap))
