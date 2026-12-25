@@ -76,9 +76,10 @@ def add_pad(g):
         g["target"][:]=g["current"]
         for ch,s in enumerate(sliders):
             cmd=s.cget("command")
-            s.configure(command="")
-            s.set(g["current"][ch])
-            s.configure(command=cmd)
+            state=s.cget("state")
+            s.configure(command="",state="normal")
+            try: s.set(g["current"][ch])
+            finally: s.configure(command=cmd,state=state)
     def disable(reason):
         nonlocal enabled,ready
         if enabled:
@@ -98,7 +99,7 @@ def add_pad(g):
             status.set("Initialize the original sliders first.")
             return
         if time.monotonic()-last>.35 or packet.get("lost"):
-            status.set("Connect the wireless controller to Dell first.")
+            status.set("Connect the wireless controller first.")
             return
         if any(abs(a-b)>.01 for a,b in zip(g["current"],g["target"])):
             status.set("Wait until the arm stops moving.")
@@ -257,10 +258,10 @@ def dell(args):
         return None
     pad=find()
     if pad is None:
-        raise SystemExit("No SDL-compatible gamepad. Pair it to Dell in Bluetooth settings or plug in its wireless USB receiver.")
+        raise SystemExit("No SDL-compatible gamepad. Pair it to this computer in Bluetooth settings or plug in its wireless USB receiver.")
     print("Controller detected:",pad.name,flush=True)
     if args.check:
-        print("Checking controller only. No Pi connection.")
+        print("Checking controller only. No servo commands.")
         try:
             while pad.attached():
                 pygame.event.pump()
@@ -272,8 +273,8 @@ def dell(args):
     b64=base64.b64encode(Path(__file__).read_bytes()).decode("ascii")
     script="import base64;exec(compile(base64.b64decode("+repr(b64)+"),'iris-pad','exec'))"
     remote="cd ~/MB-IRIS && .venv/bin/python -u -c "+shlex.quote(script)+" --pi"
-    child=subprocess.Popen(["ssh","-X","-T","-o","ConnectTimeout=8","-o","ServerAliveInterval=5","-o","ServerAliveCountMax=2",args.host,remote],
-        stdin=subprocess.PIPE,text=True,bufsize=1)
+    command = [sys.executable, str(Path(__file__).resolve()), "--pi"] if args.local else ["ssh","-X","-T","-o","ConnectTimeout=8","-o","ServerAliveInterval=5","-o","ServerAliveCountMax=2",args.host,remote]
+    child=subprocess.Popen(command, stdin=subprocess.PIPE,text=True,bufsize=1)
     keys={"x":pygame.CONTROLLER_BUTTON_X,"b":pygame.CONTROLLER_BUTTON_B,
           "y":pygame.CONTROLLER_BUTTON_Y,"lb":pygame.CONTROLLER_BUTTON_LEFTSHOULDER,
           "rb":pygame.CONTROLLER_BUTTON_RIGHTSHOULDER}
@@ -312,5 +313,6 @@ if __name__=="__main__":
         p=argparse.ArgumentParser()
         p.add_argument("--host",default="genos@genos.local")
         p.add_argument("--check",action="store_true")
+        p.add_argument("--local",action="store_true",help="Run input and servo control on the Pi without SSH")
         a=p.parse_args()
         dell(a)
