@@ -173,7 +173,7 @@ def add_pad(g):
                         directions={i:0. for i in choices}
                     for ch,d in directions.items():
                         lo,hi=sorted((float(sliders[ch].cget("from")),float(sliders[ch].cget("to"))))
-                        cap=.4 if ch==4 else 3.6  # shoulder commissioning: 10 deg/s; other joints: 90
+                        cap=3.6  # 90 nominal degrees/second at 40 ms
                         if buttons.get("y"):
                             cap=min(cap,.5 if ch==6 or ch==0 else 1.)
                         if buttons.get("y"):
@@ -235,10 +235,10 @@ def pi():
         # Exact limiter in the Genos source supplied by the operator.
         old_step = "current[ch] += max(-0.5, min(0.5, difference))"
         if source.count(old_step) == 1:
-            source = source.replace(old_step, "step = 0.4 if ch == 4 else 3.6\n                current[ch] += max(-step, min(step, difference))", 1)
+            source = source.replace(old_step, "step = 3.6\n                current[ch] += max(-step, min(step, difference))", 1)
             n = 1
     if not n: raise RuntimeError("Unknown slew limiter; no motion started.")
-    print("Shoulders: 0–160 nominal, commissioning 10 deg/s; other joints 90 deg/s.",flush=True)
+    print("Shoulders: 0–160 nominal; all joints 90 deg/s nominal.",flush=True)
     source=source.replace("root.mainloop()","_add_pad(globals())\nroot.mainloop()")
     exec(compile(source,str(path),"exec"),{"__name__":"__main__","__file__":str(path),"_add_pad":add_pad})
 
