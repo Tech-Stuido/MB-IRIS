@@ -47,7 +47,7 @@ def add_pad(g):
     correct_labels(root)
     status=tk.StringVar(value="Controller waiting. Initialize original sliders first.")
     tk.Label(root,textvariable=status,wraplength=700).pack(pady=5)
-    tk.Label(root,text="Left stick UP/DOWN: select slider   Right stick LEFT/RIGHT: move selected joint\nX/B: open/close (hold)   Y: home (hold)   A: STOP").pack()
+    tk.Label(root,text="LB/RB: previous/next servo   Right stick: move selected joint\nX/B: open/close (hold)   Y: home (hold)   A: STOP").pack()
     inbox=queue.Queue()
     def read():
         try:
@@ -159,13 +159,16 @@ def add_pad(g):
                     q=g["current"].copy()
                     # Work from last commanded angles, not an accumulating queue.
                     # Existing slider update routine continues to drive PCA9685.
-                    if abs(ly)<.15:
+                    lb=bool(buttons.get("lb"))
+                    rb=bool(buttons.get("rb"))
+                    if not lb and not rb:
                         selection_held=False
-                    elif abs(ly)>.55 and not selection_held:
-                        selected=(selected+(1 if ly>0 else -1))%len(choices)
+                    elif not selection_held:
                         selection_held=True
                         motion_centered=False
-                        highlight()
+                        if lb != rb:
+                            selected=(selected+(1 if rb else -1))%len(choices)
+                            highlight()
                     # Require neutral right stick after changing selection.
                     if not rx and not ry:
                         motion_centered=True
@@ -286,7 +289,7 @@ def dell(args):
         try:
             while pad.attached():
                 pygame.event.pump()
-                print("sticks:",[pad.get_axis(i) for i in range(4)],"X/B:",pad.get_button(pygame.CONTROLLER_BUTTON_X),pad.get_button(pygame.CONTROLLER_BUTTON_B),flush=True)
+                print("sticks:",[pad.get_axis(i) for i in range(4)],"X/B:",pad.get_button(pygame.CONTROLLER_BUTTON_X),pad.get_button(pygame.CONTROLLER_BUTTON_B),"LB/RB:",pad.get_button(pygame.CONTROLLER_BUTTON_LEFTSHOULDER),pad.get_button(pygame.CONTROLLER_BUTTON_RIGHTSHOULDER),flush=True)
                 time.sleep(.5)
         except KeyboardInterrupt:
             pass
