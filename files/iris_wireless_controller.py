@@ -13,7 +13,7 @@ import sys
 import threading
 import time
 
-HOME=[45,90,90,0,90,180,90]
+HOME=[45,90,90,0,80,80,90]
 
 def deadzone(v):
     v=max(-1.,min(1.,float(v)))
@@ -173,13 +173,13 @@ def add_pad(g):
                         directions={i:0. for i in choices}
                     for ch,d in directions.items():
                         lo,hi=sorted((float(sliders[ch].cget("from")),float(sliders[ch].cget("to"))))
-                        cap=3.6  # 90 nominal degrees/second at 40 ms
+                        cap=.4 if ch==4 else 3.6  # shoulder commissioning: 10 deg/s; other joints: 90
                         if buttons.get("y"):
-                            cap=.5 if ch==6 or ch==0 else 1.
+                            cap=min(cap,.5 if ch==6 or ch==0 else 1.)
                         if buttons.get("y"):
                             d=max(-1.,min(1.,(HOME[ch]-q[ch])/cap))
                         q[ch]=max(lo,min(hi,q[ch]+d*cap))
-                    q[5]=270-q[4]
+                    q[5]=160-q[4]
                     g["target"][:]=q
                     for ch,s in enumerate(sliders):
                         cmd=s.cget("command")
@@ -210,6 +210,23 @@ def pi():
     source=path.read_text()
     if source.count("root.mainloop()")!=1:
         raise RuntimeError("Unexpected original slider version; not modified.")
+    # Apply the exact Genos source changes in memory; reject unknown versions.
+    changes = [
+        ("    (90, 180),\n    (90, 180),", "    (0, 160),\n    (0, 160),"),
+        ("current = [45, 99, 90, 90, 90, 180, 90]", "current = [45, 99, 90, 90, 80, 80, 90]"),
+        ('"iris_presets.json"', '"iris_presets_shoulder160.json"'),
+        ("return 1500 + 5 * round((angle - 90) * 100 / 90)", "return 1000 + 5 * round(angle * 200 / 160)"),
+        ("target[other] = 270 - target[ch]", "target[other] = 160 - target[ch]"),
+        ("current[5] = 270 - current[4]", "current[5] = 160 - current[4]"),
+        ("pose[4] + pose[5] - 270", "pose[4] + pose[5] - 160"),
+        ('"Check alignment before restoring power."', '"Both shoulders must be aligned at the selected new reference with power OFF. Verify the supported assembled linkage slowly before using wider travel."'),
+    ]
+    for before, after in changes:
+        if source.count(before) != 1:
+            raise RuntimeError("Original slider version differs; no calibration changes applied.")
+        source = source.replace(before, after, 1)
+    # The two shoulder pulse commands must remain exactly complementary.
+    source = source.replace("us = pulse(ch, current[ch])", "us = (3000 - pulse(4, current[4])) if ch == 5 else pulse(ch, current[ch])", 1)
     # Raise the existing slew limit to 90 nominal degrees/second.
     # Preserve original PWM and travel calibration.
     import re
@@ -218,9 +235,10 @@ def pi():
         # Exact limiter in the Genos source supplied by the operator.
         old_step = "current[ch] += max(-0.5, min(0.5, difference))"
         if source.count(old_step) == 1:
-            source = source.replace(old_step, "current[ch] += max(-3.6, min(3.6, difference))", 1)
+            source = source.replace(old_step, "step = 0.4 if ch == 4 else 3.6\n                current[ch] += max(-step, min(step, difference))", 1)
             n = 1
-    print("90 deg/s nominal slew limit applied." if n else "Original slew limit retained (version differs).",flush=True)
+    if not n: raise RuntimeError("Unknown slew limiter; no motion started.")
+    print("Shoulders: 0–160 nominal, commissioning 10 deg/s; other joints 90 deg/s.",flush=True)
     source=source.replace("root.mainloop()","_add_pad(globals())\nroot.mainloop()")
     exec(compile(source,str(path),"exec"),{"__name__":"__main__","__file__":str(path),"_add_pad":add_pad})
 
