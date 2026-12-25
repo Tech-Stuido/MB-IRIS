@@ -24,7 +24,11 @@ def add_pad(g):
     from tkinter import messagebox
     root=g["root"]
     sliders=g["sliders"]
-    root.geometry("750x740")
+    # Compact layout for small Raspberry Pi displays.
+    width = max(320, min(650, root.winfo_screenwidth()-24))
+    height = max(240, min(560, root.winfo_screenheight()-80))
+    root.geometry(f"{width}x{height}")
+    root.resizable(True, True)
     # Correct display names only; the physical channel numbers stay unchanged.
     for ch,name in ((0,"Gripper"),(1,"Wrist rotation")):
         slider=sliders[ch]
@@ -191,6 +195,23 @@ def add_pad(g):
             disable("Gamepad paused: "+str(exc))
         root.after(40,tick)
     root.after(40,tick)
+
+    def compact(parent):
+        for w in parent.winfo_children():
+            if isinstance(w, (tk.Label, tk.Button, tk.Checkbutton, tk.Scale)):
+                w.configure(font=("TkDefaultFont", 9))
+            if isinstance(w, tk.Label):
+                w.configure(wraplength=max(280, width-35))
+            if isinstance(w, tk.Scale) and str(w.cget("orient")) == "horizontal":
+                w.configure(length=min(340, max(120, width-205)), width=11, sliderlength=17)
+            if w.winfo_manager() == "pack":
+                w.pack_configure(pady=0, ipady=0)
+            elif w.winfo_manager() == "grid":
+                w.grid_configure(pady=0, ipady=0)
+            compact(w)
+    compact(root)
+    root.update_idletasks()
+    root.geometry(f"{width}x{min(max(height,root.winfo_reqheight()),max(240,root.winfo_screenheight()-80))}")
 
 def pi():
     import fcntl
